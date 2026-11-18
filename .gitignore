@@ -1,0 +1,10 @@
+.env
+
+# Android / local build artifacts
+.gradle/
+.kotlin/
+.idea/
+.build-cache/
+**/build/
+local.properties
+*.iml

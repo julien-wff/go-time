@@ -1,0 +1,38 @@
+﻿{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-18T19:05:00Z",
+  "title": "Design System: To the Home",
+  "extensions": {
+    "colorMeta": {
+      "forest": {"role":"primary","displayName":"Forest green"},
+      "lime": {"role":"secondary","displayName":"Countdown lime"},
+      "line-j": {"role":"secondary","displayName":"Transilien J marker"},
+      "background": {"role":"neutral","displayName":"Pale green ground"},
+      "dark-background": {"role":"neutral","displayName":"Dark green ground"}
+    },
+    "typographyMeta": {
+      "departure": {"displayName":"Departure time","purpose":"The next train’s Paris departure time."},
+      "station": {"displayName":"Station","purpose":"Recognize the origin immediately."},
+      "body": {"displayName":"Body","purpose":"Native Android supporting copy."}
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [{
+    "name":"Next departure",
+    "kind":"card",
+    "refersTo":"next-departure",
+    "description":"Native Compose reference: NextDeparture in DeparturesScreen.kt. Web snippet illustrates only the token treatment.",
+    "html":"<div class=\"ds-next\"><span>Le prochain train</span><strong>20:06</strong><span class=\"ds-countdown\">Dans 6 min</span></div>",
+    "css":".ds-next{background:#193E30;color:#fff;padding:24px;border-radius:16px;font-family:system-ui,sans-serif}.ds-next strong{display:block;font-size:58px;line-height:64px;font-weight:600;margin-top:20px}.ds-countdown{color:#D6ECA2;font-size:18px}"
+  }],
+  "narrative": {
+    "northStar":"A glanceable departure board",
+    "overview":"A restrained native Android interface for checking a familiar journey quickly.",
+    "keyCharacteristics":["Prominent next usable departure","Aligned timetable rows","Explicit data uncertainty","Native light and dark themes"],
+    "rules":[],
+    "dos":["Keep the next usable departure visually dominant.","Preserve theoretical/predicted and fresh/uncertain distinctions."],
+    "donts":["Do not infer zero delay from missing information.","Avoid adding screens, controls or visual ornament without a real task."]
+  }
+}
