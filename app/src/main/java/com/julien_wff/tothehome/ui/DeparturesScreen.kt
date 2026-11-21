@@ -1,6 +1,5 @@
 ﻿package com.julien_wff.tothehome.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -9,8 +8,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.heading
@@ -23,6 +22,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.julien_wff.tothehome.domain.Departure
+import com.julien_wff.tothehome.domain.Journey
+import com.julien_wff.tothehome.R
 import com.julien_wff.tothehome.ui.theme.ToTheHomeTheme
 import kotlinx.coroutines.delay
 import java.time.Duration
@@ -40,11 +41,12 @@ private val Forest = Color(0xFF193E30)
 private val Lime = Color(0xFFD6ECA2)
 
 @Composable
-fun DeparturesRoute(model: DeparturesViewModel) {
+fun DeparturesRoute(model: DeparturesViewModel, onSettings: () -> Unit = {}) {
     val state by model.state.collectAsStateWithLifecycle()
     var now by remember { mutableStateOf(Instant.now()) }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner, model) {
+    LaunchedEffect(owner, model, state.ready) {
+        if (!state.ready) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 now = Instant.now()
@@ -53,13 +55,28 @@ fun DeparturesRoute(model: DeparturesViewModel) {
             }
         }
     }
-    DeparturesScreen(state, now, model::refresh)
+    if (!state.ready) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (state.error == null) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(16.dp))
+                    Text("Chargement du trajet…")
+                } else {
+                    Text(state.error!!, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = model::retrySettings) { Text("Réessayer") }
+                }
+            }
+        }
+    } else DeparturesScreen(state, now, model::refresh, onSettings)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit) {
+fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit, onSettings: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
+    val journey = state.journey
     val rows = state.departures.filter { !it.time.isBefore(now) }
     val next = rows.firstOrNull { !it.cancelled }
     val following = rows.filter { it.id != next?.id }
@@ -72,17 +89,21 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
         ) {
             item {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
-                    Text("Asnières-sur-Seine", fontSize = 29.sp, lineHeight = 34.sp,
-                        fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, modifier = Modifier.semantics { heading() })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(journey.stop.name.replace(Regex(" \\([^()]*\\)$"), ""), fontSize = 29.sp, lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
+                            modifier = Modifier.weight(1f).semantics { heading() })
+                        IconButton(onClick = onSettings) {
+                            Icon(painterResource(R.drawable.ic_settings), contentDescription = "Paramètres")
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFD6E579)), contentAlignment = Alignment.Center) {
-                            Text("J", color = Forest, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                        }
+                        LineBadge(journey.line)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text("Direction", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            Text("Ermont-Eaubonne", fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                            Text(journey.direction.name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     Spacer(Modifier.height(24.dp))
@@ -108,21 +129,24 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
                 Spacer(Modifier.height(16.dp))
             }
             if (next != null) item {
-                NextDeparture(next, now, state.error != null)
+                NextDeparture(next, now, state.error != null, journey)
                 Spacer(Modifier.height(24.dp))
             }
             if (state.refreshing && state.updatedAt == null) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.height(18.dp))
-                    Text("Recherche des prochains trains…", color = colors.onSurfaceVariant)
+                    Text("Recherche des prochains départs…", color = colors.onSurfaceVariant)
                 }
+            } else if (state.updatedAt == null && state.error == null && coolingDown) item {
+                Text("Chargement du trajet dans ${ceil(Duration.between(now, state.nextRefreshAt).toMillis() / 1000.0).toLong()} s",
+                    Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
             } else if (rows.isEmpty() && state.error == null) item {
                 Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.surface) {
                     Column(Modifier.padding(24.dp)) {
                         Text("Aucun départ annoncé", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(10.dp))
-                        Text("Aucun train vers Ermont-Eaubonne dans les données reçues. Les prochains horaires apparaîtront ici.", color = colors.onSurfaceVariant)
+                        Text("Aucun départ vers ${journey.direction.name} dans les données reçues. Les données temps réel ne couvrent pas tous les arrêts.", color = colors.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         Text("Cela ne signifie pas que la ligne est à l’arrêt.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
@@ -134,7 +158,7 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
                     style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
             }
             itemsIndexed(following, key = { _, train -> train.id }) { _, train ->
-                DepartureRow(train, now, state.error != null)
+                DepartureRow(train, now, state.error != null, journey)
             }
             item {
                 Spacer(Modifier.height(24.dp))
@@ -148,10 +172,10 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
                                 if (state.error != null) "Nouvel essai dans $seconds s" else "Actualisation dans $seconds s"
                             } else "Actualisation automatique", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
-                        TextButton(onClick = onRefresh, enabled = !state.refreshing && !coolingDown) { Text("Actualiser") }
+                        if (!state.refreshing && !coolingDown) {
+                            TextButton(onClick = onRefresh) { Text("Actualiser") }
+                        }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    Text("Horaires Île-de-France Mobilités · Heure de Paris", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -164,11 +188,11 @@ private fun countdown(row: Departure, now: Instant, failed: Boolean): String? {
     return if (minutes <= 1) "Départ imminent" else "Dans $minutes min"
 }
 
-private fun timing(row: Departure, now: Instant, failed: Boolean): String? = when {
+private fun timing(row: Departure, now: Instant, failed: Boolean, rail: Boolean): String? = when {
     row.cancelled -> "Supprimé"
     failed || !row.isFresh(now) -> null
     !row.predicted -> "Horaire théorique"
-    row.atPlatform -> "À quai"
+    row.atPlatform -> if (rail) "À quai" else "À l'arrêt"
     row.delaySeconds == null -> "Retard non communiqué"
     row.delaySeconds > 0 -> "+${ceil(row.delaySeconds / 60.0).toInt()} min · retard"
     row.delaySeconds < 0 -> "En avance"
@@ -177,9 +201,9 @@ private fun timing(row: Departure, now: Instant, failed: Boolean): String? = whe
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NextDeparture(row: Departure, now: Instant, failed: Boolean) {
+private fun NextDeparture(row: Departure, now: Instant, failed: Boolean, journey: Journey) {
     val remaining = countdown(row, now, failed)
-    val status = timing(row, now, failed)?.takeUnless {
+    val status = timing(row, now, failed, journey.line.rail)?.takeUnless {
         it == "Horaire théorique" || it == "Retard non communiqué"
     }
     val scheduled = row.scheduled?.takeIf { Clock.format(it) != Clock.format(row.time) }
@@ -187,7 +211,7 @@ private fun NextDeparture(row: Departure, now: Instant, failed: Boolean) {
         Column(Modifier.padding(24.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Le prochain train", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(if (journey.line.rail) "Le prochain train" else "Le prochain départ", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 if (row.mission.isNotBlank()) Text(row.mission, fontSize = 13.sp, color = Lime)
             }
             Spacer(Modifier.height(12.dp))
@@ -195,7 +219,7 @@ private fun NextDeparture(row: Departure, now: Instant, failed: Boolean) {
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(Clock.format(row.time), fontSize = 58.sp, lineHeight = 64.sp, letterSpacing = (-2).sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically))
-                Text(if (row.platform.isBlank()) "Voie non annoncée" else "Voie ${row.platform}",
+                if (journey.line.rail || row.platform.isNotBlank()) Text(if (row.platform.isBlank()) "Voie non annoncée" else "${if (journey.line.rail) "Voie" else "Quai"} ${row.platform}",
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically))
             }
             if (remaining != null || status != null) {
@@ -215,7 +239,7 @@ private fun NextDeparture(row: Departure, now: Instant, failed: Boolean) {
 }
 
 @Composable
-private fun DepartureRow(row: Departure, now: Instant, failed: Boolean) {
+private fun DepartureRow(row: Departure, now: Instant, failed: Boolean, journey: Journey) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.widthIn(min = 88.dp)) {
@@ -228,14 +252,14 @@ private fun DepartureRow(row: Departure, now: Instant, failed: Boolean) {
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            timing(row, now, failed)?.let {
+            timing(row, now, failed, journey.line.rail)?.let {
                 Text(it, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     color = if (row.cancelled) colors.error else colors.onSurface)
             }
-            Text(row.mission.ifBlank { row.train.ifBlank { "Ligne J" } }, fontSize = 12.sp, color = colors.onSurfaceVariant)
+            Text(row.mission.ifBlank { row.train.ifBlank { "Ligne ${journey.line.code}" } }, fontSize = 12.sp, color = colors.onSurfaceVariant)
         }
         Spacer(Modifier.width(8.dp))
-        Text(if (row.platform.isBlank()) "Voie —" else "Voie ${row.platform}", fontSize = 14.sp, color = colors.onSurfaceVariant)
+        if (journey.line.rail || row.platform.isNotBlank()) Text(if (row.platform.isBlank()) "Voie —" else "${if (journey.line.rail) "Voie" else "Quai"} ${row.platform}", fontSize = 14.sp, color = colors.onSurfaceVariant)
     }
     HorizontalDivider(Modifier.widthIn(max = 600.dp), color = colors.outlineVariant)
 }

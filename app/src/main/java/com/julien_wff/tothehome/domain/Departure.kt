@@ -24,5 +24,5 @@ data class Departure(
 }
 
 fun interface DeparturesRepository {
-    suspend fun fetch(): List<Departure>
+    suspend fun fetch(journey: Journey): List<Departure>
 }

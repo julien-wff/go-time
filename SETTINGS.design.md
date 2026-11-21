@@ -1,0 +1,15 @@
+# Android saved journey settings
+
+## Direction contract
+
+THESIS: Configure one familiar journey without distracting from the departure board. This is an Operate surface, with native Material structure and the existing forest-green visual system.
+
+OWN-WORLD: Inherit DESIGN.md's pale green background, semantic light/dark colors, native typography, 24dp margins and restrained dividers. Reuse the line badge, allowing longer line numbers and accessible contrast.
+
+STORY: Open settings, choose a transport type, then the line, departure stop and exact main terminus, then save. Preserve the active journey until persistence succeeds. Line changes clear the stop and direction; stop changes clear the direction. Saving a changed journey refreshes the board immediately.
+
+FIRST VIEWPORT: Back navigation and "Paramètres", then "Mon trajet", three labeled selection rows, a short explanation of exact-terminus filtering, and one filled "Enregistrer" button. The line row opens a native list of transport types, followed by a searchable line picker restricted to that type. Search pickers replace the form and expose loading, empty and retry states. Back from lines returns to transport types; another Back restores the form.
+
+FORM: A single scrolling native settings column with subordinate searchable pickers. seed: none (pinned); approved sequence: “line → departure station or stop → exact terminus”. Keep scalable text, 48dp targets, safe drawing and keyboard insets. Back from a picker restores the form; Back from the form discards its draft.
+
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

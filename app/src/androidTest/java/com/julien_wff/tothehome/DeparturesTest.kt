@@ -186,17 +186,34 @@ class DeparturesTest {
         compose.onNodeWithText("18:04").assertExists()
     }
 
-    @Test fun refreshCountdownUpdatesAndEnablesRefreshWhenReady() {
+    @Test fun refreshCountdownUpdatesAndShowsRefreshOnlyWhenReady() {
         val currentTime = mutableStateOf(now)
-        val state = DeparturesState(updatedAt = now, nextRefreshAt = now.plusSeconds(90))
+        val state = DeparturesState(updatedAt = now, nextRefreshAt = now.plusSeconds(60))
         compose.setContent { ToTheHomeTheme { DeparturesScreen(state, currentTime.value, {}) } }
-        compose.onNodeWithText("Actualisation dans 90 s").assertIsDisplayed()
-        compose.onNodeWithText("Actualiser").assertIsNotEnabled()
+        compose.onNodeWithText("Actualisation dans 60 s").assertIsDisplayed()
+        compose.onNodeWithText("Actualiser").assertDoesNotExist()
         compose.runOnIdle { currentTime.value = now.plusSeconds(1) }
-        compose.onNodeWithText("Actualisation dans 89 s").assertIsDisplayed()
-        compose.runOnIdle { currentTime.value = now.plusSeconds(90) }
+        compose.onNodeWithText("Actualisation dans 59 s").assertIsDisplayed()
+        compose.runOnIdle { currentTime.value = now.plusSeconds(60) }
         compose.onNodeWithText("Actualisation automatique").assertIsDisplayed()
         compose.onNodeWithText("Actualiser").assertIsEnabled()
+    }
+
+    @Test fun boardOmitsCityAndAttributionAndRefreshWhileLoading() {
+        val journey = com.julien_wff.tothehome.domain.Journey.Default.let {
+            it.copy(stop = it.stop.copy(name = "Asnières-sur-Seine (Asnières-sur-Seine)"))
+        }
+        compose.setContent { ToTheHomeTheme {
+            DeparturesScreen(DeparturesState(journey = journey, refreshing = true), now, {})
+        } }
+        compose.onNodeWithText("Asnières-sur-Seine").assertIsDisplayed()
+        compose.onNodeWithText(journey.stop.name).assertDoesNotExist()
+        compose.onNodeWithText("Actualiser").assertDoesNotExist()
+        compose.onNodeWithText("Horaires Île-de-France Mobilités · Heure de Paris").assertDoesNotExist()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        File(context.getExternalFilesDir(null), "board-simplified.png").outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     @Test fun nextTrainOnlyShowsDistinctUsefulDetailsAcrossStates() {

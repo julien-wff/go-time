@@ -12,18 +12,20 @@ Personal commuting use: checking the next train while preparing to leave or stan
 
 ## Product Purpose
 
-Show the next five Transilien J departures from Asnières-sur-Seine towards Ermont-Eaubonne on one immediately readable screen. Help the user decide when to leave and which departure to take.
+Show the next five departures for one saved Île-de-France journey on an immediately readable screen, defaulting to Transilien J from Asnières-sur-Seine towards Ermont-Eaubonne. Help the user decide when to leave and which departure to take.
 
 ## Operating Context
 
-One familiar, fixed journey. The user checks the next usable departure, its time and platform, then compares following departures. Departure times use Europe/Paris.
+One familiar, saved journey. It defaults to Transilien J from Asnières-sur-Seine towards Ermont-Eaubonne. The user checks the next usable departure, its time and platform when available, then compares following departures. Settings can replace this journey with a line, station or stop, and exact main terminus across Île-de-France transit modes. Departure times use Europe/Paris.
 
 ## Capabilities and Constraints
 
 - Native Android app using Kotlin and Jetpack Compose. The existing project compiles against, targets and requires SDK 37.
-- One departures screen; no station picker, account, navigation or notifications in this version.
+- A departures screen and a native settings page with searchable line, station/stop and main-terminus pickers. One active journey is persisted with Preferences DataStore. No account or notifications in this version.
+- Saving explicitly replaces the active journey. Until then the previous journey stays active. Back discards the draft; rotation retains it. Main termini are offered; exhaustive short-turn destinations are outside this version.
+- The PRIM Navitia catalogue covers all requested modes; live departure coverage is partial. The stop hierarchy bridges catalogue and SIRI identifiers. A missing live response must not imply the service is stopped.
 - Android calls PRIM directly with its own network client and parser. This is a personal build; the current embedded-token approach is not suitable for distributing a private credential (see `README.md`).
-- Automatic refresh every 90 seconds while the screen is visible. Manual refresh and retries share that limit; no background polling.
+- Automatic refresh every 60 seconds while the screen is visible. Manual refresh and retries share that limit; saving a different journey fetches immediately and restarts the cooldown. The refresh button is hidden while unavailable; no background polling.
 - Cancellation, theoretical times and unavailable delays must remain distinguishable. Never infer zero delay from missing information.
 - Old data must not imply current timing certainty: stale timing statuses, departure countdowns and estimate text are hidden. Countdown text requires a fresh prediction; theoretical times have no live countdown. The current interface intentionally omits uncertainty labels; request failures retain absolute departure times with an explicit warning and hide live timing claims.
 - Empty results are not evidence of a stopped service. The feed is a limited prediction window, not a complete timetable or traffic incident service.
@@ -45,6 +47,7 @@ The existing product name is To the Home.
 - Preserve the focused workflow for one familiar journey.
 - Keep timing claims honest when predictions, delays or fresh data are unavailable.
 - Refresh only while the user is viewing the screen, within the shared request limit.
+- Keep the board header, filters and persisted journey consistent; never show an old journey's results under a new heading.
 
 ## Accessibility & Inclusion
 
