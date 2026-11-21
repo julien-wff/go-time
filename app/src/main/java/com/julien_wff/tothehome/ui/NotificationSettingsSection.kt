@@ -8,8 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,7 +20,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.julien_wff.tothehome.domain.NotificationStyle
 import com.julien_wff.tothehome.notifications.NotificationController
 import com.julien_wff.tothehome.notifications.NotificationSettingsState
 
@@ -54,7 +51,6 @@ fun NotificationSettingsSection(controller: NotificationController) {
             } else if (!controller.canNotify()) openSettings(false)
             else controller.setEnabled(true)
         },
-        onStyle = controller::setStyle,
         onSystemSettings = openSettings,
         onRetry = controller::load,
     )
@@ -64,7 +60,6 @@ fun NotificationSettingsSection(controller: NotificationController) {
 internal fun NotificationSettingsContent(
     state: NotificationSettingsState,
     onEnabled: (Boolean) -> Unit,
-    onStyle: (NotificationStyle) -> Unit,
     onSystemSettings: (Boolean) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -89,30 +84,13 @@ internal fun NotificationSettingsContent(
             Spacer(Modifier.width(16.dp))
             Switch(checked = state.enabled, onCheckedChange = null, enabled = editable)
         }
-        Spacer(Modifier.height(12.dp))
-        Column(Modifier.selectableGroup()) {
-            NotificationStyle.entries.forEach { style ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .selectable(selected = state.style == style, enabled = editable,
-                        role = Role.RadioButton, onClick = { onStyle(style) })
-                    .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = state.style == style, onClick = null, enabled = editable)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(if (style == NotificationStyle.LiveUpdate) "Native · Now Bar" else "Personnalisée",
-                            style = MaterialTheme.typography.bodyLarge)
-                        Text(if (style == NotificationStyle.LiveUpdate) "Compte à rebours dans la Now Bar si disponible"
-                            else "Vue détaillée aux couleurs de l'application, sans Now Bar",
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                }
-            }
-        }
+        Text("Compte à rebours dans la Now Bar si disponible",
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (state.ready && !state.allowed) {
             TextButton(onClick = { onSystemSettings(false) }, contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text("Autorisations de notification")
             }
-        } else if (state.ready && state.style == NotificationStyle.LiveUpdate) {
+        } else if (state.ready) {
             TextButton(onClick = { onSystemSettings(true) }, contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text(if (state.promotionAllowed) "Réglages des notifications en direct"
                     else "Autoriser les notifications en direct")

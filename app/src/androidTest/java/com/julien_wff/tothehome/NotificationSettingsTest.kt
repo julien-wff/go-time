@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.julien_wff.tothehome.domain.Journey
-import com.julien_wff.tothehome.domain.NotificationStyle
 import com.julien_wff.tothehome.notifications.NotificationSettingsState
 import com.julien_wff.tothehome.ui.*
 import com.julien_wff.tothehome.ui.theme.ToTheHomeTheme
@@ -34,16 +33,15 @@ class NotificationSettingsTest {
                 SettingsScreen(SettingsState(original = journey, line = journey.line, stop = journey.stop, direction = journey.direction),
                     {}, {}, {}, {}, { journeySaves++ }) {
                     NotificationSettingsContent(state.value,
-                        { state.value = state.value.copy(enabled = it) },
-                        { state.value = state.value.copy(style = it) }, {}, {})
+                        { state.value = state.value.copy(enabled = it) }, {}, {})
                 }
             }
         }
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Personnalisée"))
-        compose.onNodeWithText("Personnalisée").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Suivre les prochains départs"))
         compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Personnalisée").assertDoesNotExist()
+        compose.onNodeWithText("Native · Now Bar").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(NotificationStyle.Custom, state.value.style)
             assertTrue(state.value.enabled)
             assertEquals(0, journeySaves)
         }
@@ -63,7 +61,7 @@ class NotificationSettingsTest {
         var promotionSettings: Boolean? = null
         compose.setContent {
             ToTheHomeTheme { Surface {
-                Column { NotificationSettingsContent(state.value, {}, {},
+                Column { NotificationSettingsContent(state.value, {},
                     { promotionSettings = it }, {}) }
             } }
         }
@@ -80,8 +78,7 @@ class NotificationSettingsTest {
         compose.onNodeWithText("Réglages des notifications en direct").performClick()
         compose.runOnIdle {
             assertEquals(true, promotionSettings)
-            state.value = state.value.copy(style = NotificationStyle.Custom)
         }
-        compose.onNodeWithText("Autoriser les notifications en direct").assertDoesNotExist()
+        compose.onNodeWithText("Réglages des notifications en direct").assertExists()
     }
 }

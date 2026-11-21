@@ -11,13 +11,17 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.view.View
 import android.widget.Chronometer
+import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.julien_wff.tothehome.data.NotificationPreferencesStore
+import com.julien_wff.tothehome.data.JourneyPreferences
 import com.julien_wff.tothehome.domain.*
 import com.julien_wff.tothehome.notifications.*
 import kotlinx.coroutines.*
@@ -50,9 +54,13 @@ class NotificationInstrumentationTest {
         val now = Instant.now()
         val state = fixture(now)
         val content = DepartureNotificationContent.from(state, now)
-        val native = renderer.build(content, NotificationStyle.LiveUpdate)
+        val native = renderer.build(content)
         assertTrue(native.hasPromotableCharacteristics())
         assertNull(native.contentView)
+        assertNull(native.bigContentView)
+        assertNull(native.headsUpContentView)
+        assertFalse(native.extras.containsKey("android.ongoingActivityNoti.style"))
+        assertFalse(native.extras.containsKey("android.ongoingActivityNoti.nowbarRemoteView"))
         assertTrue(native.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertFalse(native.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertEquals("7 min", native.shortCriticalText)
@@ -65,31 +73,50 @@ class NotificationInstrumentationTest {
         content.followingTimes.forEach { assertTrue(nativeText.contains(it)) }
         assertEquals(1, native.actions.size)
 
-        val custom = renderer.build(content, NotificationStyle.Custom)
-        assertFalse(custom.hasPromotableCharacteristics())
-        assertFalse(custom.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        assertNotNull(custom.contentView)
-        assertNotNull(custom.bigContentView)
-        val expanded = custom.bigContentView.apply(context, null)
+        val stale = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(181)))
+        assertFalse(stale.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertFalse(stale.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        assertFalse(stale.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
+    }
+
+    @Test fun samsungExpandedViewKeepsNativePromotionAndProvidesCountdownAndActions() {
+        val renderer = DepartureNotifications(context)
+        renderer.createChannel()
+        val now = Instant.now()
+        val content = DepartureNotificationContent.from(fixture(now), now)
+        val notification = renderer.build(content)
+        renderer.addSamsungNowBarView(notification, content)
+        assertTrue(notification.hasPromotableCharacteristics())
+        assertNull(notification.contentView)
+        assertNull(notification.bigContentView)
+        assertFalse(notification.extras.containsKey("android.ongoingActivityNoti.style"))
+        assertFalse(notification.extras.containsKey("android.ongoingActivityNoti.nowbarRemoteView"))
+        val expanded = notification.extras.getParcelable(
+            DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)!!.apply(context, null)
         assertEquals(content.time, expanded.findViewById<TextView>(R.id.notification_time).text.toString())
         val timer = expanded.findViewById<Chronometer>(R.id.notification_countdown)
         assertTrue(timer.isCountDown)
         assertEquals(View.VISIBLE, timer.visibility)
         assertTrue(timer.base > SystemClock.elapsedRealtime())
         assertTrue(expanded.findViewById<TextView>(R.id.notification_following_3).text.isNotBlank())
-        val darkBadge = renderer.build(content.copy(lineColor = "002244", lineTextColor = ""), NotificationStyle.Custom)
-            .bigContentView.apply(context, null).findViewById<TextView>(R.id.notification_line)
-        assertEquals(android.graphics.Color.WHITE, darkBadge.currentTextColor)
-        val lightBadge = renderer.build(content.copy(lineColor = "FFFF00", lineTextColor = "FFFFFF"), NotificationStyle.Custom)
-            .bigContentView.apply(context, null).findViewById<TextView>(R.id.notification_line)
-        assertEquals(android.graphics.Color.BLACK, lightBadge.currentTextColor)
-
-        val stale = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(181)), NotificationStyle.LiveUpdate)
-        assertFalse(stale.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertFalse(stale.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        val customStale = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(181)), NotificationStyle.Custom)
-        assertEquals(View.GONE, customStale.bigContentView.apply(context, null)
-            .findViewById<Chronometer>(R.id.notification_countdown).visibility)
+        assertTrue(expanded.hasOnClickListeners())
+        assertTrue(expanded.findViewById<TextView>(R.id.notification_stop).hasOnClickListeners())
+        assertEquals(1, notification.actions.size)
+        for ((background, supplied, expected) in listOf(
+            Triple("002244", "", android.graphics.Color.WHITE),
+            Triple("FFFF00", "FFFFFF", android.graphics.Color.BLACK),
+        )) {
+            val variant = content.copy(lineColor = background, lineTextColor = supplied)
+            val built = renderer.build(variant)
+            renderer.addSamsungNowBarView(built, variant)
+            val view = built.extras.getParcelable(
+                DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)!!.apply(context, null)
+            assertEquals(expected, view.findViewById<TextView>(R.id.notification_line).currentTextColor)
+        }
+        val stale = DepartureNotificationContent.from(fixture(now), now.plusSeconds(181))
+        val fallback = renderer.build(stale)
+        renderer.addSamsungNowBarView(fallback, stale)
+        assertFalse(fallback.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
     }
 
     /** Opt-in physical-device probe; never changes the saved journey or monitoring preferences. */
@@ -100,42 +127,47 @@ class NotificationInstrumentationTest {
         val content = DepartureNotificationContent.from(fixture(), Instant.now()).copy(
             station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
         val id = 9199
+        val notification = renderer.build(content)
         try {
-            manager.notify(id, renderer.build(content, NotificationStyle.LiveUpdate))
+            manager.notify(id, notification)
             SystemClock.sleep(2000)
             val posted = manager.activeNotifications.single { it.id == id }.notification
             assertTrue("Framework must promote the live fixture", posted.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
             // Hold the real SystemUI card for the external read-only check and visual review.
             val hold = InstrumentationRegistry.getArguments().getString("holdMs")?.toLong() ?: 0L
-            val until = SystemClock.elapsedRealtime() + hold.coerceIn(0, 55000)
+            val until = SystemClock.elapsedRealtime() + hold.coerceIn(0, 180000)
             while (SystemClock.elapsedRealtime() < until) {
                 SystemClock.sleep(1000)
-                manager.notify(id, renderer.build(content, NotificationStyle.LiveUpdate))
+                manager.notify(id, notification)
             }
         } finally {
             manager.cancel(id)
         }
     }
 
-    @Test fun styleAndBootBoundSessionSurviveDataStoreReopening() = runBlocking {
+    @Test fun legacyStyleIsIgnoredAndJourneyAndSessionSurviveDataStoreReopening() = runBlocking {
         val file = File(context.cacheDir, "notification-" + UUID.randomUUID() + ".preferences_pb")
         var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val store = NotificationPreferencesStore(PreferenceDataStoreFactory.create(scope = scope) { file })
+            val dataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+            val store = NotificationPreferencesStore(dataStore)
             assertEquals(NotificationPreferences(), store.preferences.first())
-            store.setStyle(NotificationStyle.Custom)
+            val journey = Journey.Default.copy(stop = Journey.Default.stop.copy(name = "Saved station"))
+            JourneyPreferences(dataStore).save(journey)
+            dataStore.edit { it[stringPreferencesKey("notification_style")] = "Custom" }
             store.setEnabledBootCount(7)
             scope.cancel()
             scope.coroutineContext.job.join()
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val reopened = NotificationPreferencesStore(PreferenceDataStoreFactory.create(scope = scope) { file })
+            val reopenedDataStore = PreferenceDataStoreFactory.create(scope = scope) { file }
+            val reopened = NotificationPreferencesStore(reopenedDataStore)
             val saved = reopened.preferences.first()
-            assertEquals(NotificationStyle.Custom, saved.style)
+            assertEquals(journey, JourneyPreferences(reopenedDataStore).journey.first())
             assertTrue(saved.isEnabled(7))
             assertFalse(saved.isEnabled(8))
             reopened.setEnabledBootCount(null)
             assertFalse(reopened.preferences.first().isEnabled(7))
-            assertEquals(NotificationStyle.Custom, reopened.preferences.first().style)
+            assertEquals(journey, JourneyPreferences(reopenedDataStore).journey.first())
         } finally {
             scope.cancel()
             scope.coroutineContext.job.join()
@@ -143,7 +175,7 @@ class NotificationInstrumentationTest {
         }
     }
 
-    @Test fun monitoringContinuesAfterActivityClosesAndSwitchesStyleWithoutDuplicateRequests() {
+    @Test fun monitoringContinuesAfterActivityClosesWithoutDuplicateRequestsAndStopsOnUserActions() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
@@ -156,9 +188,6 @@ class NotificationInstrumentationTest {
             assertTrue(app.notifications.state.value.enabled)
             assertEquals(requests, app.requests.get())
             scenario.moveToState(Lifecycle.State.RESUMED)
-            scenario.onActivity { app.notifications.setStyle(NotificationStyle.Custom) }
-            waitFor { manager.activeNotifications.firstOrNull { it.id == DepartureNotifications.NOTIFICATION_ID }
-                ?.notification?.contentView != null }
             assertEquals(1, manager.activeNotifications.count { it.id == DepartureNotifications.NOTIFICATION_ID })
             assertEquals(requests, app.requests.get())
             scenario.close()
@@ -197,7 +226,6 @@ class NotificationInstrumentationTest {
         val values = MutableStateFlow(NotificationPreferences())
         val preferences = object : NotificationPreferencesRepository {
             override val preferences = values
-            override suspend fun setStyle(style: NotificationStyle) { values.value = values.value.copy(style = style) }
             override suspend fun setEnabledBootCount(bootCount: Int?) {
                 values.value = values.value.copy(enabledBootCount = bootCount)
             }

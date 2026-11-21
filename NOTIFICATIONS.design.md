@@ -6,18 +6,18 @@ THESIS: Follow the next usable departure at a glance, with an expanded compariso
 
 OWN-WORLD: Native system decorations and typography; the custom content inherits the app's forest-green panel, lime countdown and line identity. No decorative progress bar or invented journey progress.
 
-STORY: Enable monitoring in settings, compare Native / Now Bar with Personnalisée, glance at the countdown, expand for alternatives, tap to open the board or stop monitoring.
+STORY: Enable monitoring in settings, glance at the native countdown capsule, expand the lock-screen Now Bar for the custom departure card, or read the native notification center. Tap the notification/card to open the board or use Arrêter to stop monitoring.
 
-FIRST VIEWPORT: Compact content groups the line, journey and next departure. Expanded custom content puts route above a forest next-departure row, with three unboxed following rows below. Platform and status appear only when supplied.
+FIRST VIEWPORT: The collapsed Now Bar uses Samsung's native icon, line/destination title and countdown with no overlapping custom fragment. Expanded content groups route and line badge above a forest next-departure row, with three unboxed following rows and an explicit Arrêter action below. The card has an opaque theme-aware background and 16dp padding. Platform and status appear only when supplied.
 
-FORM: Two renderers share one feed and one notification ID. seed: none (pinned); approved direction: native Live Update and custom notification, selectable in settings. Monitoring ends on Stop, dismissal or reboot.
+FORM: One native Live Update and one notification ID; on Samsung API 37, only its expanded lock-screen Now Bar uses a custom RemoteViews extra. seed: none (pinned); the user approved the existing custom layout for the expanded lock screen and a less custom notification center, supplying collapsed/expanded phone screenshots. The style selector is removed. Monitoring ends on Stop, dismissal or reboot.
 
-FINISH: Verify both renderers, settings and service lifecycle on API 37, inspect light/dark and large text, record Samsung-specific verification limits and research sources. No shipping raster assets are needed.
+FINISH: Verify framework promotion, the custom expanded Now Bar, the clean native capsule, native notification center, settings and service lifecycle on API 37. Inspect light/dark and large text, record Samsung-specific verification limits and research sources. No shipping raster assets are needed.
 
 ## Verified extension
 
-The initial API 37 template/settings finish review returned **ship** within its emulator scope. Both renderers, compact/expanded custom content, long routes, cancellations, retained stale times and settings were inspected in light/default and dark/1.3 text configurations.
+The incumbent custom departure layout and its forest/lime visual system are preserved. Samsung provides the collapsed capsule and the native notification center. The custom expanded Now Bar uses only `android.ongoingActivityNoti.nowbarExpandRemoteView`; ordinary Android custom notification fields remain null, and the separate Samsung style/compact/shade extras are omitted.
 
-Physical Samsung testing then found an additional SystemUI allowlist gate despite Android's promoted flag, plus crowded native header text. The native renderer now pairs a line/destination title with rounded-up minutes in critical short text, a bold departure/platform/status row, route and three following times. It updates on minute boundaries; the custom renderer retains its second-resolution chronometer. Native notification controls remain reachable even when the framework says promotion is allowed.
+Physical testing on the SM-S948B confirmed the hybrid: native notification-center details and Stop, a clean lock-screen capsule, and the padded custom expanded card with a second-resolution chronometer and explicit Stop. Native critical text updates at minute boundaries. Stale, failed, or theoretical predictions remove the custom live view and live countdown, retaining a usable native notification.
 
-A fresh hardware review found a duplicated lock-screen countdown; the corrected complementary destination/countdown lines were recaptured and that fix was scored resolved, **ship** for the Samsung lock-screen capsule and expanded notification only. Samsung display was verified using its developer test override, not default production eligibility. Phone captures remain outside the repository. Status-bar chip, AOD, TalkBack and long idle behavior are separate hardware checks. Evidence and limits are recorded in artifacts/notifications-verification.md and docs/notifications.md.
+Samsung display still depends on the tested phone's existing developer override. This private expanded-view field is a firmware-dependent extension, not a public compatibility contract. Phone captures remain outside the repository. TalkBack and long idle behavior remain separate hardware checks. Evidence and limits are recorded in artifacts/notifications-samsung-merge-verification.md and docs/notifications.md.

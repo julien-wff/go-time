@@ -25,7 +25,7 @@ class DepartureNotificationService : Service() {
     private val app get() = application as ToTheHomeApplication
     private val renderer by lazy { DepartureNotifications(this) }
     private var monitoring: Job? = null
-    private var lastContent: Pair<DepartureNotificationContent, com.julien_wff.tothehome.domain.NotificationStyle>? = null
+    private var lastContent: DepartureNotificationContent? = null
     private val clockChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { lastContent = null }
     }
@@ -47,8 +47,8 @@ class DepartureNotificationService : Service() {
         }
         if (monitoring != null) return START_STICKY
         startForeground(DepartureNotifications.NOTIFICATION_ID,
-            renderer.build(DepartureNotificationContent.from(app.departures.state.value, Instant.now()),
-                app.notifications.state.value.style), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            renderer.build(DepartureNotificationContent.from(app.departures.state.value, Instant.now())),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         monitoring = scope.launch {
             val controller = app.notifications
             controller.state.first { it.ready && !it.saving || it.error != null }
@@ -65,11 +65,11 @@ class DepartureNotificationService : Service() {
                     return@collect
                 }
                 app.departures.refresh()
-                val presentation = DepartureNotificationContent.from(board, now) to settings.style
+                val presentation = DepartureNotificationContent.from(board, now)
                 if (presentation != lastContent) {
                     try {
                         getSystemService(android.app.NotificationManager::class.java).notify(
-                            DepartureNotifications.NOTIFICATION_ID, renderer.build(presentation.first, presentation.second))
+                            DepartureNotifications.NOTIFICATION_ID, renderer.build(presentation))
                         lastContent = presentation
                     } catch (_: SecurityException) {
                         controller.stop()

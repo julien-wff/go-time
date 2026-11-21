@@ -87,7 +87,7 @@ class DepartureNotificationTest {
 
     @Test fun enabledSessionIsValidOnlyDuringTheBootThatStartedIt() {
         assertFalse(NotificationPreferences().isEnabled(42))
-        val enabled = NotificationPreferences(NotificationStyle.Custom, enabledBootCount = 42)
+        val enabled = NotificationPreferences(enabledBootCount = 42)
         assertTrue(enabled.isEnabled(42))
         assertFalse(enabled.isEnabled(43))
         assertFalse(enabled.copy(enabledBootCount = null).isEnabled(42))

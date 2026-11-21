@@ -6,14 +6,14 @@ Verified against primary sources on **2026-11-21**. The project already uses `co
 
 Samsung's **Now Bar** presents ongoing activity on the lock screen, status bar, and notification panel. **Now Brief** is the separate AI briefing feature. Google announced Android Live Updates integration with Samsung Now Bar. No public One UI 9-specific notification SDK or contract guaranteeing promotion of arbitrary third-party apps was verified in this research. OEM rendering and eligibility remain device-dependent. [Samsung setup guide](https://www.samsung.com/us/support/answer/ANS10004605/), [Google's Android 16 announcement](https://blog.google/products-and-platforms/platforms/android/android-16/).
 
-The app offers two renderers sharing one notification ID:
+The app posts one notification ID with different presentations by surface:
 
-| Setting | Implementation | Platform expectation |
+| Surface | Implementation | Platform expectation |
 | --- | --- | --- |
-| Native / Now Bar | `Notification.BigTextStyle`, next departure countdown, following departures as text | Eligible to request Live Update promotion; Samsung chooses the surfaces and appearance |
-| Custom | `DecoratedCustomViewStyle` with compact and expanded `RemoteViews` | App-colored layout in the notification shade; no Live Update promotion request |
+| Notification center / collapsed Now Bar / status chip | `Notification.BigTextStyle`, next departure countdown, following departures as text | Eligible to request Live Update promotion; Samsung chooses the surfaces and appearance |
+| Expanded lock-screen Now Bar on Samsung API 37 | `RemoteViews` in `android.ongoingActivityNoti.nowbarExpandRemoteView` only | Experimental OEM extension, verified on the owner's firmware with its existing developer override |
 
-Live Updates allow standard style, `BigTextStyle`, `CallStyle`, `ProgressStyle`, and `MetricStyle`. Eligibility requires an ongoing notification, title, promotion request, and a channel above `IMPORTANCE_MIN`. Custom views, group summaries, and `setColorized(true)` are excluded. Promoted cards are expanded by default and uncollapsible: an app cannot promise its own compact/expanded presentation on those surfaces. The native renderer deliberately uses text rather than inventing journey progress. [Live Update requirements](https://developer.android.com/develop/ui/views/notifications/live-update).
+Live Updates allow standard style, `BigTextStyle`, `CallStyle`, `ProgressStyle`, and `MetricStyle`. Eligibility requires an ongoing notification, title, promotion request, and a channel above `IMPORTANCE_MIN`. Ordinary custom notification views, group summaries, and `setColorized(true)` are excluded. The renderer leaves `contentView`, `bigContentView`, and `headsUpContentView` null. The Samsung view lives in an extra and does not alter the Android template. This preserves framework eligibility; it does not make the OEM extension a supported Android API. [Live Update requirements](https://developer.android.com/develop/ui/views/notifications/live-update), [AOSP custom-view eligibility check](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/core/java/android/app/Notification.java).
 
 ## API and version matrix
 
@@ -57,10 +57,10 @@ Doze can suspend network access, defer jobs, and ignore wake locks. A foreground
 
 Record the Galaxy model, Android/One UI versions, notification permissions, and battery settings. Emulator checks do not prove Samsung promotion. Run with ordinary user settings; a developer-option override is diagnostic, not evidence of default availability.
 
-1. Enable the app's departure-monitoring toggle, grant notifications, and select Native / Now Bar. Confirm the next usable departure, positive countdown, and up to three following services refer to the saved journey.
+1. Enable the app's departure-monitoring toggle and grant notifications. Confirm the next usable departure, positive countdown, and up to three following services refer to the saved journey.
 2. Check the notification shade, lock screen, AOD, and status bar. Open the app's promotion settings; also check Samsung **Settings > Lock screen and AOD > Now Bar** and the app's available live-notification controls. Record which surfaces actually appear. Missing promotion must leave a usable standard notification.
 3. Expand/view details, tap to open the board, and use Stop. Start again and dismiss where allowed. Confirm each stop/dismissal removes the notification and ends monitoring without immediately reposting.
-4. Switch to Custom while monitoring. Check compact and expanded layouts, line colors, following departures, light/dark theme, large text, and TalkBack. Confirm the old native presentation is replaced and custom mode does not request promotion.
+4. On the tested Samsung firmware, tap the lock-screen capsule to expand the custom card. Check padding, readable colors, next departure, countdown, following departures, and Stop. Confirm the collapsed capsule has one set of text and the notification center still has its native card and Stop. Check light/dark theme, large text, and TalkBack.
 5. Background the app, remove its task, lock the screen, and leave the unplugged device idle. Compare refreshing before and during Doze; use the official `adb shell dumpsys deviceidle force-idle` / `unforce` procedure when available. Verify delayed fetches do not leave stale live estimates, and refresh resumes after waking.
 6. Test network loss/recovery, stale/theoretical predictions, all-cancelled/empty results, a saved-journey change, notification permission/channel revocation, and reboot. Check countdown suppression, appropriate messages, journey consistency, immediate settings changes, and monitoring remaining off after reboot.
 
@@ -85,3 +85,18 @@ python scripts/check_samsung_live_update.py SERIAL
 For a deterministic synthetic probe, install the debug app and test APKs with `adb -s SERIAL install -r` (preserves app data), then run only `NotificationInstrumentationTest#samsungLiveUpdateHardwareProbe` with instrumentation arguments `samsungProbe=true` and `holdMs=55000`. During the probe, pass `9199` as the script's second argument. It labels the route as a test and removes that notification in `finally`; it does not edit journey or notification preferences. Instrumentation stops the normal app process, so reopen the normal app afterwards to resume an enabled monitor. Do not run the whole connected-device suite on a personal phone: other tests exercise saved settings.
 
 All phone captures must stay outside the repository. Use an explicit temporary directory: this environment's default `TEMP` can resolve to the workspace. Preserve and restore the original developer setting unless the phone owner explicitly requests otherwise.
+
+## Hybrid Now Bar follow-up
+
+The final implementation keeps the expanded lock-screen card custom and the notification center native. The two Samsung expanded-view fields have different contracts on the tested SM-S948B / API 37 / One UI `90000`:
+
+- `android.ongoingActivityNoti.expandedRemoteView` controls Samsung's custom notification-center card. The phone's `services.jar`, `NotificationManagerService.fixNotification`, explicitly removes it when the package is outside `mRonRemoteViewAllowList`. The policy is managed through Samsung's `usingRonRemoteViewAllowList` / `ronRemoteViewAllowList` settings. The developer Now Bar test switch is not consulted by this guard.
+- `android.ongoingActivityNoti.nowbarExpandRemoteView` controls the expanded lock-screen Now Bar independently. `OngoingActivityData` reads it for native promoted notifications, and `OngoingActivityDataHelper.convertOngoingActivityData` forwards it to `NowBarItem.setOngoingExpandView`. The phone retains and renders it without the custom-shade allowlist.
+
+The renderer therefore attaches **only the second field**, on Samsung API 37 with a fresh live countdown. It does not set Samsung's `style`, `expandedRemoteView`, or `nowbarRemoteView`. Omitting `style` keeps Samsung's native RON path and the standard `BigTextStyle` shade, including following times and Stop. Omitting `nowbarRemoteView` avoids drawing a custom fragment over the native capsule's title/countdown. All ordinary Android custom-view fields stay null; framework eligibility and the system-promoted flag were verified.
+
+The expanded card reuses the forest/lime departure layout with an opaque theme-aware surface, 16dp padding, a system chronometer, three following rows, tap-to-open, and its own 48dp Stop target. The native notification remains the fallback for stale/theoretical/failed data and other devices. There is one monitoring switch; legacy `notification_style` values are ignored without clearing the saved journey or boot-bound session.
+
+Actual phone captures verified the clean collapsed capsule, custom expanded lock-screen card, and native notification center. Samsung SystemUI reports native style `0` and `custom: false`; that latter diagnostic refers to its custom **shade** card, not whether the separate expanded Now Bar view exists. Screenshots and extracted firmware stay outside tracked repository paths; the repository contains no Samsung binary or personal phone capture.
+
+The phone's previously enabled `enable_notification_nowbar_test=1` remains unchanged. This is experimental compatibility with this firmware, not proof of ordinary production promotion or future One UI support. See [Android's public Live Update requirements](https://developer.android.com/develop/ui/views/notifications/live-update) for the supported base notification contract and [Samsung's Now Bar guide](https://www.samsung.com/us/support/answer/ANS10004605/) for user-facing controls.

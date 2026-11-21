@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import com.julien_wff.tothehome.domain.NotificationPreferencesRepository
-import com.julien_wff.tothehome.domain.NotificationStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,7 +17,6 @@ import kotlinx.coroutines.launch
 data class NotificationSettingsState(
     val ready: Boolean = false,
     val enabled: Boolean = false,
-    val style: NotificationStyle = NotificationStyle.LiveUpdate,
     val allowed: Boolean = false,
     val promotionAllowed: Boolean = false,
     val saving: Boolean = false,
@@ -44,7 +42,7 @@ class NotificationController(
             try {
                 preferences.preferences.collect { saved ->
                     mutableState.value = mutableState.value.copy(
-                        ready = true, enabled = saved.isEnabled(bootCount), style = saved.style,
+                        ready = true, enabled = saved.isEnabled(bootCount),
                         allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(), error = null,
                     )
                 }
@@ -82,11 +80,6 @@ class NotificationController(
             mutableState.value = mutableState.value.copy(enabled = enabled)
             if (enabled) startService() else stopService()
         }
-    }
-
-    fun setStyle(style: NotificationStyle) {
-        if (!mutableState.value.ready || mutableState.value.saving) return
-        save { preferences.setStyle(style) }
     }
 
     // A dismissal/Stop must stop execution even if storage is temporarily unavailable.

@@ -1,6 +1,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notification_content"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:orientation="vertical" android:padding="16dp"
+    android:background="@drawable/notification_card">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="10dp">
         <TextView android:id="@+id/notification_line"
@@ -47,4 +49,11 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingTop="6dp" android:maxLines="1" android:ellipsize="end"
         android:textColor="@color/notification_ink" android:textSize="13sp" />
+    <TextView android:id="@+id/notification_stop"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="end" android:gravity="center"
+        android:minHeight="48dp" android:minWidth="48dp"
+        android:layout_marginTop="8dp" android:paddingHorizontal="12dp"
+        android:text="@string/notification_stop" android:textSize="14sp" android:textStyle="bold"
+        android:textColor="@color/notification_ink" />
 </LinearLayout>

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.os.Build
 import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -19,12 +20,12 @@ import androidx.core.graphics.toColorInt
 import androidx.core.graphics.ColorUtils
 import com.julien_wff.tothehome.MainActivity
 import com.julien_wff.tothehome.R
-import com.julien_wff.tothehome.domain.NotificationStyle
 
 class DepartureNotifications(private val context: Context) {
     companion object {
         const val CHANNEL_ID = "departure_monitoring"
         const val NOTIFICATION_ID = 1001
+        internal const val SAMSUNG_EXPANDED_VIEW = "android.ongoingActivityNoti.nowbarExpandRemoteView"
         const val OPEN_BOARD = "open_departure_board"
         const val ACTION_STOP = "com.julien_wff.tothehome.STOP_MONITORING"
     }
@@ -38,7 +39,7 @@ class DepartureNotifications(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun build(content: DepartureNotificationContent, style: NotificationStyle): Notification {
+    fun build(content: DepartureNotificationContent): Notification {
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).putExtra(OPEN_BOARD, true)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -59,44 +60,47 @@ class DepartureNotifications(private val context: Context) {
             .setShowWhen(content.countdownAt != null)
             .setUsesChronometer(content.countdownAt != null)
             .setChronometerCountDown(true)
-            .addAction(Notification.Action.Builder(null, "Arrêter", stop).build())
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.notification_stop), stop).build())
         content.countdownAt?.let { builder.setWhen(it.toEpochMilli()) }
-        if (style == NotificationStyle.LiveUpdate) {
-            // Samsung's Now Bar uses the title, while its status chip uses shortCriticalText.
-            // A minute boundary changes the projection, so both surfaces advance without
-            // duplicating the system header chronometer or updating the notification each second.
-            val heading = content.countdownMinutes?.let { content.line + " · " + content.direction }
-                ?: content.title
-            val text = SpannableStringBuilder(listOfNotNull(content.time, content.platform, content.status)
-                .joinToString(" · "))
-            if (text.isNotEmpty()) {
-                text.setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.append("\n")
-            }
-            text.append(content.route)
-            content.message?.let { text.append("\n").append(it) }
-            if (content.followingTimes.isNotEmpty()) {
-                text.append("\nPuis  ").append(content.followingTimes.joinToString("  ·  "))
-            }
-            builder.setContentTitle(heading)
-                .setContentText(listOfNotNull(content.time, content.platform, content.direction).joinToString(" · "))
-                .setStyle(Notification.BigTextStyle().bigText(text))
-                .setShortCriticalText(content.countdownMinutes?.let { "$it min" })
-                .setShowWhen(false).setUsesChronometer(false)
-                .setRequestPromotedOngoing(content.countdownAt != null)
-        } else {
-            builder.setStyle(Notification.DecoratedCustomViewStyle())
-                .setCustomContentView(customView(R.layout.notification_departure_small, content))
-                .setCustomBigContentView(customView(R.layout.notification_departure_large, content))
-                .setRequestPromotedOngoing(false)
-                // The custom content already contains the countdown.
-                .setUsesChronometer(false).setShowWhen(false)
+        // Samsung's Now Bar uses the title, while its status chip uses shortCriticalText.
+        // A minute boundary changes the projection, so both surfaces advance without
+        // duplicating the system header chronometer or updating the notification each second.
+        val heading = content.countdownMinutes?.let { content.line + " · " + content.direction }
+            ?: content.title
+        val text = SpannableStringBuilder(listOfNotNull(content.time, content.platform, content.status)
+            .joinToString(" · "))
+        if (text.isNotEmpty()) {
+            text.setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.append("\n")
         }
-        return builder.build()
+        text.append(content.route)
+        content.message?.let { text.append("\n").append(it) }
+        if (content.followingTimes.isNotEmpty()) {
+            text.append("\nPuis  ").append(content.followingTimes.joinToString("  ·  "))
+        }
+        builder.setContentTitle(heading)
+            .setContentText(listOfNotNull(content.time, content.platform, content.direction).joinToString(" · "))
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setShortCriticalText(content.countdownMinutes?.let { "$it min" })
+            .setShowWhen(false).setUsesChronometer(false)
+            .setRequestPromotedOngoing(content.countdownAt != null)
+        return builder.build().apply {
+            if (Build.MANUFACTURER.equals("samsung", ignoreCase = true) && Build.VERSION.SDK_INT == 37) {
+                addSamsungNowBarView(this, content)
+            }
+        }
     }
 
-    private fun customView(layout: Int, content: DepartureNotificationContent): RemoteViews =
-        RemoteViews(context.packageName, layout).apply {
+    internal fun addSamsungNowBarView(notification: Notification, content: DepartureNotificationContent) {
+        if (content.countdownAt == null) return
+        // shortcut: private One UI 9 expanded-view field; recheck after Samsung firmware updates.
+        // Keep the collapsed capsule and notification shade on Android's native rendering path.
+        notification.extras.putParcelable(SAMSUNG_EXPANDED_VIEW, expandedView(content,
+            notification.contentIntent, notification.actions.single().actionIntent))
+    }
+
+    private fun expandedView(content: DepartureNotificationContent, open: PendingIntent, stop: PendingIntent): RemoteViews =
+        RemoteViews(context.packageName, R.layout.notification_departure_large).apply {
             setTextViewText(R.id.notification_line, content.line)
             val background = color(content.lineColor, Color.rgb(214, 236, 162))
             val suppliedForeground = color(content.lineTextColor, Color.TRANSPARENT)
@@ -104,32 +108,30 @@ class DepartureNotifications(private val context: Context) {
                 ColorUtils.calculateContrast(suppliedForeground, background) >= 4.5) suppliedForeground
                 else if (ColorUtils.calculateLuminance(background) > 0.179) Color.BLACK else Color.WHITE
             setTextColor(R.id.notification_line, foreground)
-            setColorStateList(R.id.notification_line, "setBackgroundTintList",
-                ColorStateList.valueOf(background))
+            setColorStateList(R.id.notification_line, "setBackgroundTintList", ColorStateList.valueOf(background))
             setTextViewText(R.id.notification_route, content.route)
-            setTextViewText(R.id.notification_time, content.time ?: "—")
+            setTextViewText(R.id.notification_time, content.time ?: "-")
             val timer = content.countdownAt
             setViewVisibility(R.id.notification_countdown, if (timer != null) View.VISIBLE else View.GONE)
             if (timer != null) {
                 setChronometer(R.id.notification_countdown,
-                    SystemClock.elapsedRealtime() + timer.toEpochMilli() - System.currentTimeMillis(),
-                    if (layout == R.layout.notification_departure_large) "Dans %s" else "%s", true)
+                    SystemClock.elapsedRealtime() + timer.toEpochMilli() - System.currentTimeMillis(), "Dans %s", true)
                 setChronometerCountDown(R.id.notification_countdown, true)
             }
-            if (layout == R.layout.notification_departure_large) {
-                val detail = listOfNotNull(content.platform, content.status).joinToString(" · ")
-                setTextViewText(R.id.notification_detail, detail)
-                setViewVisibility(R.id.notification_detail, if (detail.isBlank()) View.GONE else View.VISIBLE)
-                setTextViewText(R.id.notification_message, content.message)
-                setViewVisibility(R.id.notification_message, if (content.message == null) View.GONE else View.VISIBLE)
-                val rowIds = listOf(R.id.notification_following_1, R.id.notification_following_2, R.id.notification_following_3)
-                rowIds.forEachIndexed { index, id ->
-                    val row = content.following.getOrNull(index)
-                    setTextViewText(id, row)
-                    setViewVisibility(id, if (row == null) View.GONE else View.VISIBLE)
-                }
+            val detail = listOfNotNull(content.platform, content.status).joinToString(" · ")
+            setTextViewText(R.id.notification_detail, detail)
+            setViewVisibility(R.id.notification_detail, if (detail.isBlank()) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.notification_message, content.message)
+            setViewVisibility(R.id.notification_message, if (content.message == null) View.GONE else View.VISIBLE)
+            val rowIds = listOf(R.id.notification_following_1, R.id.notification_following_2, R.id.notification_following_3)
+            rowIds.forEachIndexed { index, id ->
+                val row = content.following.getOrNull(index)
+                setTextViewText(id, row)
+                setViewVisibility(id, if (row == null) View.GONE else View.VISIBLE)
             }
             setContentDescription(R.id.notification_time, content.time?.let { "Départ à " + it } ?: content.message)
+            setOnClickPendingIntent(R.id.notification_content, open)
+            setOnClickPendingIntent(R.id.notification_stop, stop)
         }
 
     private fun color(hex: String, fallback: Int): Int =

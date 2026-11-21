@@ -43,13 +43,15 @@ class NotificationPreviewTest {
         val fresh = DepartureNotificationContent.from(board, now)
         val long = fresh.copy(station = "Saint-Quentin-en-Yvelines – Montigny-le-Bretonneux",
             direction = "Saint-Rémy-lès-Chevreuse", following = listOf("18:12 · Supprimé", "18:24 · Voie 2", "18:36 · +4 min de retard"))
+        val samsung = renderer.build(fresh).also { renderer.addSamsungNowBarView(it, fresh) }
+        val samsungLong = renderer.build(long).also { renderer.addSamsungNowBarView(it, long) }
         val cases = listOf(
-            Triple("native-template", "Native · vue développée", renderer.build(fresh, NotificationStyle.LiveUpdate)),
-            Triple("custom-compact-template", "Personnalisée · vue compacte", renderer.build(fresh, NotificationStyle.Custom)),
-            Triple("custom-expanded-template", "Personnalisée · vue développée", renderer.build(fresh, NotificationStyle.Custom)),
-            Triple("custom-long-template", "Trajet long et suppression", renderer.build(long, NotificationStyle.Custom)),
-            Triple("custom-stale-template", "Derniers horaires conservés", renderer.build(
-                DepartureNotificationContent.from(board.copy(error = "offline"), now), NotificationStyle.Custom)),
+            Triple("samsung-expanded-template", "Now Bar · vue développée", samsung),
+            Triple("samsung-long-template", "Now Bar · trajet long", samsungLong),
+            Triple("native-template", "Notification en direct", renderer.build(fresh)),
+            Triple("native-long-template", "Trajet long et suppression", renderer.build(long)),
+            Triple("native-stale-template", "Derniers horaires conservés", renderer.build(
+                DepartureNotificationContent.from(board.copy(error = "offline"), now))),
         )
         var selected by mutableIntStateOf(0)
         compose.setContent {
@@ -60,8 +62,9 @@ class NotificationPreviewTest {
                     key(selected) {
                         val notification = cases[selected].third
                         val builder = Notification.Builder.recoverBuilder(context, notification)
-                        val views: RemoteViews = if (selected == 1) builder.createContentView()
-                            else builder.createBigContentView()
+                        val views: RemoteViews = notification.extras.getParcelable(
+                            DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)
+                            ?: builder.createBigContentView()
                         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                             AndroidView(modifier = Modifier.fillMaxWidth(), factory = { viewContext ->
                                 FrameLayout(viewContext).apply {
