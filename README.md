@@ -28,7 +28,7 @@ The catalogue is loaded only when its picker is opened and cached for the sessio
 
 - One saved journey, with a departure board and settings page; the next usable departure leads, with following departures and cancellations below.
 - Paris departure times, countdowns, platforms, mission codes and delay information when available.
-- Automatic refresh every 60 seconds **only while the screen is visible**. Manual refresh shares that limit; failures also wait before retrying. The refresh button is hidden during requests and the cooldown. No background polling.
+- A shared 60-second refresh limit while the departure screen is visible or notification monitoring is enabled. Manual refresh and failures share the cooldown. With monitoring off, closing the board stops automatic polling.
 - Disappearing past trains, cancelled services retained at their scheduled time, and newest-update deduplication before departed-service filtering.
 - Predictions and theoretical times are distinct. Unknown delay is never reported as on time.
 - Timing statuses are hidden for source records older than 180 seconds, missing timestamps, future timestamps beyond 60 seconds, or expired delivery validity. No uncertainty label is displayed. This is an application freshness threshold, not a feed guarantee.
@@ -38,6 +38,19 @@ The catalogue is loaded only when its picker is opened and cached for the sessio
 - Line selection starts with a transport type, then searches within that type. Station choices retain their city for disambiguation; the board shows only the station name.
 - Saving a replacement clears the old board, rejects late results from the previous journey, and fetches the new journey immediately, starting a new 60-second cooldown.
 
+## Departure notifications
+
+Open **Paramètres**, then **Notifications de départ**. Turn on **Suivre les prochains départs** to start monitoring the saved journey. The switch and style selection apply immediately, independently of the journey Save button. Unsaved journey edits never change the monitored route.
+
+- **Native · Now Bar** requests Android Live Update promotion, with minutes remaining to the next usable departure and up to three other departures. Samsung controls actual Now Bar, lock-screen and status-bar presentation. Physical One UI 9 testing found an additional Samsung allowlist gate; the developer test override enables display on the tested phone, but does not establish production eligibility. If promotion is disabled or unavailable, the standard native notification remains usable. See [hardware findings](docs/notifications.md#physical-samsung-findings-2026-11-21).
+- **Personnalisée** provides compact and expanded layouts in the app's forest/lime visual system. Android excludes custom layouts from Live Update promotion, so this mode does not request Now Bar display.
+- Tap either notification to open the board; **Arrêter**, disabling the switch, or dismissing the notification ends monitoring. Monitoring continues after closing/removing the app task and ends at reboot; it never auto-starts after boot. The style remains saved.
+- Notification permission is requested when enabling. Blocked notifications prevent background monitoring; settings provide links to system notification/promotion controls.
+- The foreground service shares the board's data, cooldown and journey-change protection. Native critical text updates at minute boundaries; custom content uses a system chronometer. Local departure/freshness boundaries change the notification without extra network requests. Stale, failed or theoretical data keeps absolute times without a live timer.
+- Polling is best effort under Android/Samsung power management. No battery exemption, location detection, walking-time subtraction or boarding detection is included.
+
+See [notification research and Samsung acceptance steps](docs/notifications.md) for APIs, platform restrictions and the foreground-service rationale. The current personal build declares the `specialUse` foreground-service type for explicit departure monitoring; a Play release requires review of that declaration.
+
 ## Code structure
 
 One Gradle module, with small boundaries rather than speculative feature modules:
@@ -46,14 +59,17 @@ One Gradle module, with small boundaries rather than speculative feature modules
 | --- | --- |
 | `domain` | Journey/transit/departure models and repository contracts |
 | `data` | HTTPS requests, PRIM/Navitia catalogue, SIRI parsing, identifier mapping and DataStore persistence |
-| `ui` | Retained ViewModels, searchable settings pickers, navigation and foreground refresh scheduling |
+| `ui` | Retained ViewModels, searchable settings pickers, immediate notification controls and navigation |
+| `notifications` | Foreground monitoring service, native/custom renderers and notification lifecycle |
 | `ui/theme` | Shared light/dark Material colors and typography |
 
-`MainActivity` wires the repositories into retained ViewModels. The UI does not know about JSON, HTTP or credentials. The departure state carries its journey so the header and data always refer to the same selection. Saved IDs and labels allow startup without a catalogue lookup.
+`ToTheHomeApplication` owns the shared departure coordinator, saved preferences and notification controller; `MainActivity` connects retained ViewModels to them. The UI does not know about JSON, HTTP or credentials. The departure state carries its journey so the header and data always refer to the same selection. Saved IDs and labels allow startup without a catalogue lookup.
 
 ## Verification
 
 `./gradlew :app:testDebugUnitTest :app:lintDebug :app:connectedDebugAndroidTest`
+
+Instrumentation uses a fixture application for activity/service tests; it never calls PRIM. Notification checks cover renderer eligibility, timer properties, preference persistence, background service continuity, style replacement, Stop/dismissal and blocked permission.
 
 Instrumentation tests cover route filtering, newer departed updates, cancellations, missing/invalid departure predictions, theoretical schedules, freshness, service failure, and the populated/empty/error screens. They use synthetic fixtures and never consume PRIM quota.
 

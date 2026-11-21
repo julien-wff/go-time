@@ -13,3 +13,8 @@ FIRST VIEWPORT: Back navigation and "Paramètres", then "Mon trajet", three labe
 FORM: A single scrolling native settings column with subordinate searchable pickers. seed: none (pinned); approved sequence: “line → departure station or stop → exact terminus”. Keep scalable text, 48dp targets, safe drawing and keyboard insets. Back from a picker restores the form; Back from the form discards its draft.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+
+## Departure notification extension
+
+Below the journey form, a separate native Material section exposes a whole-row switch and two accessible radio choices: Native · Now Bar and Personnalisée. These settings apply immediately to the saved journey and never save the journey draft. Supporting copy explains session lifetime, promotion availability, and custom mode's lack of Now Bar support. Permission recovery uses standard system settings links. The section inherits the existing colors, typography, safe insets and 48dp touch targets; no design-system replacement is introduced.

@@ -21,7 +21,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.julien_wff.tothehome.FixtureTestRunner"
         buildConfigField("String", "PRIM_API_KEY", "\"${primKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
     buildTypes {

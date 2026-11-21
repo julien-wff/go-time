@@ -1,0 +1,6 @@
+<resources>
+    <color name="notification_ink">#192A25</color>
+    <color name="notification_secondary">#516158</color>
+    <color name="notification_forest">#193E30</color>
+    <color name="notification_lime">#D6ECA2</color>
+</resources>

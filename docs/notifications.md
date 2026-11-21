@@ -1,0 +1,87 @@
+# Departure notifications: platform research and device acceptance
+
+Verified against primary sources on **2026-11-21**. The project already uses `compileSdk`, `minSdk`, and `targetSdk` **37**; this feature does not require an SDK upgrade.
+
+## Native notification and Samsung surfaces
+
+Samsung's **Now Bar** presents ongoing activity on the lock screen, status bar, and notification panel. **Now Brief** is the separate AI briefing feature. Google announced Android Live Updates integration with Samsung Now Bar. No public One UI 9-specific notification SDK or contract guaranteeing promotion of arbitrary third-party apps was verified in this research. OEM rendering and eligibility remain device-dependent. [Samsung setup guide](https://www.samsung.com/us/support/answer/ANS10004605/), [Google's Android 16 announcement](https://blog.google/products-and-platforms/platforms/android/android-16/).
+
+The app offers two renderers sharing one notification ID:
+
+| Setting | Implementation | Platform expectation |
+| --- | --- | --- |
+| Native / Now Bar | `Notification.BigTextStyle`, next departure countdown, following departures as text | Eligible to request Live Update promotion; Samsung chooses the surfaces and appearance |
+| Custom | `DecoratedCustomViewStyle` with compact and expanded `RemoteViews` | App-colored layout in the notification shade; no Live Update promotion request |
+
+Live Updates allow standard style, `BigTextStyle`, `CallStyle`, `ProgressStyle`, and `MetricStyle`. Eligibility requires an ongoing notification, title, promotion request, and a channel above `IMPORTANCE_MIN`. Custom views, group summaries, and `setColorized(true)` are excluded. Promoted cards are expanded by default and uncollapsible: an app cannot promise its own compact/expanded presentation on those surfaces. The native renderer deliberately uses text rather than inventing journey progress. [Live Update requirements](https://developer.android.com/develop/ui/views/notifications/live-update).
+
+## API and version matrix
+
+| API | Introduced | Relevance |
+| --- | --- | --- |
+| `Notification.ProgressStyle` | Android 16 / API 36 | Journey progress with points, segments, and a tracker; optional here |
+| `Notification.Builder.setShortCriticalText(String)` | API 36 | Compact status-chip text |
+| `Notification.hasPromotableCharacteristics()`; `FLAG_PROMOTED_ONGOING` | API 36 | Check formatting eligibility; inspect actual system promotion |
+| `NotificationManager.canPostPromotedNotifications()` | API 36 | Check whether the app is allowed promotion |
+| `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS` | API 36 | Open promotion settings |
+| Framework `setRequestPromotedOngoing(boolean)`; `EXTRA_REQUEST_PROMOTED_ONGOING` | **36.1** | Request promotion |
+| `Manifest.permission.POST_PROMOTED_NOTIFICATIONS` | **36.1** | Manifest permission, `normal\|appops`, additional to `POST_NOTIFICATIONS` |
+| `NotificationCompat.Builder.setRequestPromotedOngoing`; `setShortCriticalText` | AndroidX Core 1.17.0 | Compat alternatives; the SDK 37 app uses framework methods |
+| `Notification.MetricStyle` | Android 17 / API 37 | Up to three changing metrics; `setCriticalMetric(int)` selects a chip candidate |
+
+Sources: [ProgressStyle](https://developer.android.com/reference/android/app/Notification.ProgressStyle), [framework Builder](https://developer.android.com/reference/android/app/Notification.Builder), [Notification](https://developer.android.com/reference/android/app/Notification), [NotificationManager](https://developer.android.com/reference/android/app/NotificationManager), [Settings](https://developer.android.com/reference/android/provider/Settings), [permission](https://developer.android.com/reference/android/Manifest.permission#POST_PROMOTED_NOTIFICATIONS), [Compat Builder](https://developer.android.com/reference/androidx/core/app/NotificationCompat.Builder), [MetricStyle](https://developer.android.com/reference/android/app/Notification.MetricStyle).
+
+The 36 versus 36.1 distinction matters if supporting older devices later. A plain API 36 version check does not establish availability of the 36.1 framework methods. Android 16 documents `SDK_INT_FULL` and `VERSION_CODES_FULL` for minor-version checks. [Major and minor API releases](https://developer.android.com/about/versions/16/features).
+
+## Countdown, permission, and user control
+
+Android supports a system countdown with `setWhen`, `setUsesChronometer(true)` and `setChronometerCountDown(true)`. On the tested Samsung, its header crowded the title and its lock-screen capsule did not expose the countdown. The native renderer therefore uses `setShortCriticalText` for rounded-up minutes remaining, with a complementary line/destination title. The shared projection changes at each minute boundary, causing a notification update without another network fetch. Its suggested maximum is seven characters and chip text is not guaranteed to fit. The custom renderer retains its second-by-second `RemoteViews.setChronometer` with an elapsed-realtime base. [Builder reference](https://developer.android.com/reference/android/app/Notification.Builder), [RemoteViews reference](https://developer.android.com/reference/android/widget/RemoteViews).
+
+`POST_NOTIFICATIONS` remains the normal runtime notification grant. Promotion has a separate manifest permission and user control. `hasPromotableCharacteristics()` ignores user preferences and does not guarantee promotion; `FLAG_PROMOTED_ONGOING` is set by the system and cannot be forced by the app. [Permission reference](https://developer.android.com/reference/android/Manifest.permission#POST_PROMOTED_NOTIFICATIONS), [Notification reference](https://developer.android.com/reference/android/app/Notification).
+
+Use **`Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`** with **`Settings.EXTRA_APP_PACKAGE`**, falling back to app notification settings if no activity handles it. The Live Update guide mentions `ACTION_MANAGE_APP_PROMOTED_NOTIFICATIONS`, but that name is absent from the current `Settings` reference. The implementation follows the API reference and `NotificationManager` documentation. [Settings action](https://developer.android.com/reference/android/provider/Settings#ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS), [promotion check](https://developer.android.com/reference/android/app/NotificationManager#canPostPromotedNotifications()).
+
+Live Updates should represent user-initiated, ongoing, time-sensitive activity with a distinct start and end. Ambient upcoming events do not qualify. Explicit background monitoring is supported with an Unpin action. The app's toggle starts monitoring; Stop, dismissal, or reboot ends it. `setDeleteIntent` handles dismissal. This user-started design supports eligibility but does not establish that an arbitrarily long session will qualify. [Usage and dismissal criteria](https://developer.android.com/develop/ui/views/notifications/live-update).
+
+## Background execution and freshness
+
+The implementation declares `specialUse`, `FOREGROUND_SERVICE_SPECIAL_USE`, and `android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE` for user-started departure monitoring. This type covers valid foreground use cases not covered elsewhere; Google Play reviews the declared explanation. It is an implementation choice, not proof of Play acceptance or an exemption from power management. A Play release needs the required FGS declaration and demonstration. [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use), [Play requirements](https://support.google.com/googleplay/android-developer/answer/13392821).
+
+`dataSync` covers fetching/transferring data, but for apps targeting Android 15+ its background services share a six-hour allowance per 24 hours. `Service.onTimeout(int, int)` requires stopping promptly; creating another service does not bypass the allowance. Relabeling ordinary data fetches as `specialUse` does not establish a valid use case. [Service types](https://developer.android.com/develop/background-work/services/fgs/service-types#data-sync), [timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout).
+
+Start monitoring from visible app interaction. Android 12+ restricts background FGS starts, with specific exemptions such as notification interaction. Periodic WorkManager work has a **15-minute minimum**, inexact execution, and constraint-related delays; it cannot implement minute-by-minute departure polling. Long-running workers use an FGS and can consume job quotas on Android 16+. [Start restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start), [periodic work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work), [long-running workers](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running).
+
+Doze can suspend network access, defer jobs, and ignore wake locks. A foreground service affects App Standby classification but is not a blanket promise of uninterrupted network refresh during deep idle. The app shares a 60-second fetch cooldown with the board and only displays a live countdown for fresh predicted data after a successful fetch. Offline/stale data retains absolute times; there is no guarantee of precise polling while the phone sleeps. [Doze and App Standby](https://developer.android.com/training/monitoring-device-state/doze-standby).
+
+## Samsung device acceptance
+
+Record the Galaxy model, Android/One UI versions, notification permissions, and battery settings. Emulator checks do not prove Samsung promotion. Run with ordinary user settings; a developer-option override is diagnostic, not evidence of default availability.
+
+1. Enable the app's departure-monitoring toggle, grant notifications, and select Native / Now Bar. Confirm the next usable departure, positive countdown, and up to three following services refer to the saved journey.
+2. Check the notification shade, lock screen, AOD, and status bar. Open the app's promotion settings; also check Samsung **Settings > Lock screen and AOD > Now Bar** and the app's available live-notification controls. Record which surfaces actually appear. Missing promotion must leave a usable standard notification.
+3. Expand/view details, tap to open the board, and use Stop. Start again and dismiss where allowed. Confirm each stop/dismissal removes the notification and ends monitoring without immediately reposting.
+4. Switch to Custom while monitoring. Check compact and expanded layouts, line colors, following departures, light/dark theme, large text, and TalkBack. Confirm the old native presentation is replaced and custom mode does not request promotion.
+5. Background the app, remove its task, lock the screen, and leave the unplugged device idle. Compare refreshing before and during Doze; use the official `adb shell dumpsys deviceidle force-idle` / `unforce` procedure when available. Verify delayed fetches do not leave stale live estimates, and refresh resumes after waking.
+6. Test network loss/recovery, stale/theoretical predictions, all-cancelled/empty results, a saved-journey change, notification permission/channel revocation, and reboot. Check countdown suppression, appropriate messages, journey consistency, immediate settings changes, and monitoring remaining off after reboot.
+
+These steps cover broader acceptance; the focused physical-device findings below do not establish all of them.
+
+## Physical Samsung findings, 2026-11-21
+
+Tested SM-S948B, Android 17/API 37, One UI version property `90000`. With ordinary settings, the app had notification and promotion permissions and the posted notification had `FLAG_PROMOTED_ONGOING`, but Samsung's OngoingActivityController **Showing list** did not contain it. The lock screen displayed a regular notification only.
+
+The connected device's own SystemUI implementation supplies the decisive primary evidence: `NotificationEntry.setSbn` filters RON (eligible Android ongoing notifications) through `AllowedOngoingActivityListManager` before assigning `mIsRon`. Its developer test setting, `Settings.Secure.enable_notification_nowbar_test`, permits testing this path. No Samsung system code or APK is included in this repository.
+
+Changing only that developer setting from absent to `1` and reposting the same fresh synthetic notification changed Showing-list membership from false to true. Actual lock-screen Now Bar and expanded Samsung notification rendering were visually verified. This is a **development-device override**, not a production app integration API or proof that ordinary Samsung devices will accept the app. No automation-identity extras, allowlist spoofing, privileged permissions or reflection were added to the app.
+
+The metric template was also evaluated on this device: Samsung displayed its metrics but omitted the content text containing following departures. The final renderer keeps native BigTextStyle, a destination title, a compact critical countdown, a bold departure/platform/status line, the route and three following times. Samsung owns card geometry and action spacing.
+
+Read-only repro (no captures or notification text are saved):
+
+```powershell
+python scripts/check_samsung_live_update.py SERIAL
+```
+
+For a deterministic synthetic probe, install the debug app and test APKs with `adb -s SERIAL install -r` (preserves app data), then run only `NotificationInstrumentationTest#samsungLiveUpdateHardwareProbe` with instrumentation arguments `samsungProbe=true` and `holdMs=55000`. During the probe, pass `9199` as the script's second argument. It labels the route as a test and removes that notification in `finally`; it does not edit journey or notification preferences. Instrumentation stops the normal app process, so reopen the normal app afterwards to resume an enabled monitor. Do not run the whole connected-device suite on a personal phone: other tests exercise saved settings.
+
+All phone captures must stay outside the repository. Use an explicit temporary directory: this environment's default `TEMP` can resolve to the workspace. Preserve and restore the original developer setting unless the phone owner explicitly requests otherwise.

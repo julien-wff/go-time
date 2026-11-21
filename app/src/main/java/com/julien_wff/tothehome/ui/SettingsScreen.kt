@@ -30,6 +30,7 @@ fun SettingsScreen(
     onSearch: (String) -> Unit,
     onSelect: (String) -> Unit,
     onSave: () -> Unit,
+    notifications: @Composable () -> Unit = {},
 ) {
     val title = when (state.picker) {
         JourneyPicker.Mode -> "Choisir un transport"
@@ -85,6 +86,10 @@ fun SettingsScreen(
                         Spacer(Modifier.height(12.dp))
                         Text("Le trajet actuel reste affiché jusqu'à l'enregistrement.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    item {
+                        Spacer(Modifier.height(28.dp))
+                        notifications()
                     }
                 }
             }

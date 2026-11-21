@@ -1,0 +1,33 @@
+package com.julien_wff.tothehome
+
+import android.app.Application
+import android.content.Context
+import androidx.test.runner.AndroidJUnitRunner
+import com.julien_wff.tothehome.data.DeparturesMonitor
+import com.julien_wff.tothehome.domain.Departure
+import com.julien_wff.tothehome.domain.DeparturesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
+
+// Activity/service tests must never call PRIM or consume the personal API quota.
+class FixtureTestRunner : AndroidJUnitRunner() {
+    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
+        super.newApplication(cl, FixtureApplication::class.java.name, context)
+}
+
+class FixtureApplication : ToTheHomeApplication() {
+    val requests = AtomicInteger()
+    override val departures: DeparturesMonitor by lazy {
+        DeparturesMonitor(DeparturesRepository {
+            requests.incrementAndGet()
+            val now = Instant.now()
+            listOf(420L, 840L, 1260L, 1800L).mapIndexed { index, seconds ->
+                Departure("fixture-" + index, now.plusSeconds(seconds), now.plusSeconds(seconds),
+                    now, now.plusSeconds(600), "", "ERMU", "5", "", true, 0, false)
+            }
+        }, journeys, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
+}

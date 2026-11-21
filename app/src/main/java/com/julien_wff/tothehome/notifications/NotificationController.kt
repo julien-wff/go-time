@@ -1,0 +1,132 @@
+package com.julien_wff.tothehome.notifications
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import com.julien_wff.tothehome.domain.NotificationPreferencesRepository
+import com.julien_wff.tothehome.domain.NotificationStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class NotificationSettingsState(
+    val ready: Boolean = false,
+    val enabled: Boolean = false,
+    val style: NotificationStyle = NotificationStyle.LiveUpdate,
+    val allowed: Boolean = false,
+    val promotionAllowed: Boolean = false,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+class NotificationController(
+    private val context: Context,
+    private val preferences: NotificationPreferencesRepository,
+    private val scope: CoroutineScope,
+) {
+    private val manager = context.getSystemService(NotificationManager::class.java)
+    private val bootCount get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
+    private val mutableState = MutableStateFlow(NotificationSettingsState())
+    val state = mutableState.asStateFlow()
+    private var readJob: Job? = null
+
+    init { load() }
+
+    fun load() {
+        if (readJob?.isActive == true) return
+        readJob = scope.launch {
+            try {
+                preferences.preferences.collect { saved ->
+                    mutableState.value = mutableState.value.copy(
+                        ready = true, enabled = saved.isEnabled(bootCount), style = saved.style,
+                        allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(), error = null,
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(ready = false,
+                    error = "Impossible de charger les réglages de notification. Réessayez.")
+            }
+        }
+    }
+
+    fun canNotify(): Boolean =
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+            manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(DepartureNotifications.CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    fun reconcile() {
+        val allowed = canNotify()
+        mutableState.value = mutableState.value.copy(allowed = allowed,
+            promotionAllowed = manager.canPostPromotedNotifications())
+        if (mutableState.value.ready && mutableState.value.enabled) {
+            if (allowed) startService() else setEnabled(false)
+        }
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        if (!mutableState.value.ready || mutableState.value.saving) return
+        if (enabled && !canNotify()) {
+            reconcile()
+            return
+        }
+        save {
+            preferences.setEnabledBootCount(if (enabled) bootCount else null)
+            mutableState.value = mutableState.value.copy(enabled = enabled)
+            if (enabled) startService() else stopService()
+        }
+    }
+
+    fun setStyle(style: NotificationStyle) {
+        if (!mutableState.value.ready || mutableState.value.saving) return
+        save { preferences.setStyle(style) }
+    }
+
+    // A dismissal/Stop must stop execution even if storage is temporarily unavailable.
+    fun stop() {
+        stopService()
+        mutableState.value = mutableState.value.copy(enabled = false)
+        save { preferences.setEnabledBootCount(null) }
+    }
+
+    private fun startService() {
+        try {
+            context.startForegroundService(Intent(context, DepartureNotificationService::class.java))
+        } catch (_: RuntimeException) {
+            stopService()
+            scope.launch {
+                try { preferences.setEnabledBootCount(null) }
+                catch (_: Exception) { /* The visible error also covers a failed rollback. */ }
+                mutableState.value = mutableState.value.copy(enabled = false,
+                    error = "Impossible de démarrer le suivi. Réactivez-le depuis les paramètres.")
+            }
+        }
+    }
+
+    private fun stopService() {
+        context.stopService(Intent(context, DepartureNotificationService::class.java))
+        manager.cancel(DepartureNotifications.NOTIFICATION_ID)
+    }
+
+    private fun save(block: suspend () -> Unit) {
+        mutableState.value = mutableState.value.copy(saving = true, error = null)
+        scope.launch {
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(error = "Impossible d'enregistrer ce réglage. Réessayez.")
+            } finally {
+                mutableState.value = mutableState.value.copy(saving = false)
+            }
+        }
+    }
+}

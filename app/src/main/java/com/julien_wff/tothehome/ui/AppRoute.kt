@@ -10,14 +10,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.julien_wff.tothehome.notifications.NotificationController
 
 @Composable
-fun AppRoute(departures: DeparturesViewModel, settings: SettingsViewModel) {
+fun AppRoute(departures: DeparturesViewModel, settings: SettingsViewModel,
+    notifications: NotificationController? = null, openBoardRequest: Int = 0) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val board by departures.state.collectAsStateWithLifecycle()
     val editor by settings.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(notifications) {
+        notifications?.state?.first { it.ready }
+        notifications?.reconcile()
+    }
+    LaunchedEffect(openBoardRequest) {
+        if (openBoardRequest != 0) {
+            showSettings = false
+            settings.close()
+        }
+    }
     val back: () -> Unit = {
         if (editor.picker != null) settings.closePicker() else {
             showSettings = false
@@ -37,7 +50,9 @@ fun AppRoute(departures: DeparturesViewModel, settings: SettingsViewModel) {
     }
     Box(Modifier.fillMaxSize()) {
         if (showSettings && editor.original != null) {
-            SettingsScreen(editor, back, settings::openPicker, settings::search, settings::select, settings::save)
+            SettingsScreen(editor, back, settings::openPicker, settings::search, settings::select, settings::save) {
+                notifications?.let { NotificationSettingsSection(it) }
+            }
         } else {
             DeparturesRoute(departures) {
                 settings.open(board.journey)
