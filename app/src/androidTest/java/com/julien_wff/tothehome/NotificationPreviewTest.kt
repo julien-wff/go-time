@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -45,9 +47,16 @@ class NotificationPreviewTest {
             direction = "Saint-Rémy-lès-Chevreuse", following = listOf("18:12 · Supprimé", "18:24 · Voie 2", "18:36 · +4 min de retard"))
         val samsung = renderer.build(fresh).also { renderer.addSamsungNowBarView(it, fresh) }
         val samsungLong = renderer.build(long).also { renderer.addSamsungNowBarView(it, long) }
+        val ambient = renderer.build(fresh, true).also { renderer.addSamsungNowBarView(it, fresh, true) }
+        val stale = DepartureNotificationContent.from(board.copy(error = "offline"), now)
+        val samsungStale = renderer.build(stale).also { renderer.addSamsungNowBarView(it, stale) }
+        val ambientStale = renderer.build(stale, true).also { renderer.addSamsungNowBarView(it, stale, true) }
         val cases = listOf(
             Triple("samsung-expanded-template", "Now Bar · vue développée", samsung),
             Triple("samsung-long-template", "Now Bar · trajet long", samsungLong),
+            Triple("samsung-ambient-template", "AOD · tous les départs", ambient),
+            Triple("samsung-stale-template", "Now Bar · actualisation impossible", samsungStale),
+            Triple("samsung-ambient-stale-template", "AOD · actualisation impossible", ambientStale),
             Triple("native-template", "Notification en direct", renderer.build(fresh)),
             Triple("native-long-template", "Trajet long et suppression", renderer.build(long)),
             Triple("native-stale-template", "Derniers horaires conservés", renderer.build(
@@ -65,7 +74,10 @@ class NotificationPreviewTest {
                         val views: RemoteViews = notification.extras.getParcelable(
                             DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)
                             ?: builder.createBigContentView()
-                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        val custom = notification.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW)
+                        // Simulated dark host for content previews; verify Samsung's actual material on device.
+                        Surface(shape = if (custom) RoundedCornerShape(28.dp) else MaterialTheme.shapes.large,
+                            color = if (custom) Color(0xFF222428) else MaterialTheme.colorScheme.surfaceContainer) {
                             AndroidView(modifier = Modifier.fillMaxWidth(), factory = { viewContext ->
                                 FrameLayout(viewContext).apply {
                                     addView(views.apply(viewContext, this))

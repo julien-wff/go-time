@@ -70,6 +70,7 @@ data class DepartureNotificationContent(
                     state.updatedAt == null -> "Recherche des prochains départs…"
                     rows.isEmpty() -> "Aucun départ annoncé"
                     next == null -> "Aucun départ disponible"
+                    !next.isFresh(now) -> "Horaires à actualiser · Nouvel essai automatique"
                     else -> null
                 },
             )

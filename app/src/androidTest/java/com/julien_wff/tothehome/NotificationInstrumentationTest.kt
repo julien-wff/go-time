@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.graphics.Color
 import android.view.View
 import android.widget.Chronometer
 import android.widget.RemoteViews
@@ -54,7 +55,7 @@ class NotificationInstrumentationTest {
         val now = Instant.now()
         val state = fixture(now)
         val content = DepartureNotificationContent.from(state, now)
-        val native = renderer.build(content)
+        val native = renderer.build(content, locked = false)
         assertTrue(native.hasPromotableCharacteristics())
         assertNull(native.contentView)
         assertNull(native.bigContentView)
@@ -68,15 +69,24 @@ class NotificationInstrumentationTest {
         val nativeText = native.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)!!
         assertTrue(nativeText.contains("Puis"))
         assertNull(native.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
-        assertEquals(content.line + " · " + content.direction,
+        assertEquals("Dans 7 min",
             native.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        val nextMinute = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(60)), locked = false)
+        assertEquals("Dans 6 min", nextMinute.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("6 min", nextMinute.shortCriticalText)
+        val locked = renderer.build(content, locked = true)
+        assertEquals(content.line + " · " + content.direction,
+            locked.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("7 min", locked.shortCriticalText)
         content.followingTimes.forEach { assertTrue(nativeText.contains(it)) }
         assertEquals(1, native.actions.size)
 
-        val stale = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(181)))
+        val stale = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(181)), locked = false)
         assertFalse(stale.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertFalse(stale.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        assertFalse(stale.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
+        assertTrue("An active monitoring session must remain promotable when data expires",
+            stale.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+        assertNull(stale.shortCriticalText)
+        assertEquals("Départ à " + content.time, stale.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     }
 
     @Test fun samsungExpandedViewKeepsNativePromotionAndProvidesCountdownAndActions() {
@@ -116,7 +126,168 @@ class NotificationInstrumentationTest {
         val stale = DepartureNotificationContent.from(fixture(now), now.plusSeconds(181))
         val fallback = renderer.build(stale)
         renderer.addSamsungNowBarView(fallback, stale)
-        assertFalse(fallback.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
+        assertTrue(fallback.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
+    }
+
+    @Test fun sessionRemainsPromotableAcrossUnavailableDataAndAmbientRendering() {
+        val renderer = DepartureNotifications(context)
+        renderer.createChannel()
+        val now = Instant.now()
+        val fresh = fixture(now)
+        val cases = listOf(fresh, fresh.copy(error = "offline"),
+            fresh.copy(departures = fresh.departures.map { it.copy(recorded = now.minusSeconds(181)) }),
+            fresh.copy(departures = fresh.departures.map { it.copy(predicted = false) }),
+            DepartureBoardState(), fresh.copy(departures = emptyList()), fresh)
+        cases.forEachIndexed { index, state ->
+            val content = DepartureNotificationContent.from(state, now)
+            for (ambient in listOf(false, true)) {
+                val notification = renderer.build(content, ambient)
+                renderer.addSamsungNowBarView(notification, content, ambient)
+                assertTrue(notification.hasPromotableCharacteristics())
+                assertTrue(notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+                assertNull(notification.contentView)
+                assertNull(notification.bigContentView)
+                val view = notification.extras.getParcelable(
+                    DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)!!.apply(context, null)
+                val live = index == 0 || index == cases.lastIndex
+                assertEquals(if (live && !ambient) View.VISIBLE else View.GONE,
+                    view.findViewById<View>(R.id.notification_countdown).visibility)
+                assertEquals(if (live && ambient) View.VISIBLE else View.GONE,
+                    view.findViewById<View>(R.id.notification_countdown_minutes).visibility)
+                assertEquals(if (content.time == null) View.GONE else View.VISIBLE,
+                    view.findViewById<View>(R.id.notification_time).visibility)
+                assertNull(view.background)
+                assertNull(view.backgroundTintList)
+                if (ambient) {
+                    assertEquals(context.getColor(R.color.notification_ambient_ink),
+                        view.findViewById<TextView>(R.id.notification_time).currentTextColor)
+                }
+                content.following.forEachIndexed { row, text ->
+                    val id = listOf(R.id.notification_following_1, R.id.notification_following_2,
+                        R.id.notification_following_3)[row]
+                    assertEquals(text, view.findViewById<TextView>(id).text.toString())
+                    assertEquals(View.VISIBLE, view.findViewById<View>(id).visibility)
+                }
+                if (index == 1 || index == 2) {
+                    assertNotNull(content.message)
+                    assertNull(notification.shortCriticalText)
+                    assertEquals(View.VISIBLE, view.findViewById<View>(R.id.notification_message).visibility)
+                }
+            }
+        }
+    }
+
+    @Test fun staleAndFailedSessionsRecoverAndToggleWithoutRestartingTheProcess() = runBlocking {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitFor { app.notifications.state.value.ready && app.departures.state.value.updatedAt != null }
+        val original = app.journeys.journey.first()
+        val pid = android.os.Process.myPid()
+        fun posted() = manager.activeNotifications.singleOrNull { it.id == DepartureNotifications.NOTIFICATION_ID }?.notification
+        suspend fun response(label: String, stale: Boolean = false, failed: Boolean = false) {
+            app.predictionAgeSeconds = if (stale) 181 else 0
+            app.failDepartures = failed
+            val journey = original.copy(stop = original.stop.copy(name = "Fixture $label"))
+            app.journeys.save(journey)
+            waitFor { app.departures.state.value.let { it.journey == journey && !it.refreshing &&
+                (if (failed) it.error != null else it.updatedAt != null) } }
+        }
+        try {
+            instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
+            waitFor { posted()?.shortCriticalText != null }
+            for ((index, failed) in listOf(false, true, false).withIndex()) {
+                response("response $index", stale = !failed, failed = failed)
+                waitFor { posted()?.shortCriticalText == null && posted()?.extras
+                    ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.contains("automatique") == true }
+                assertTrue(posted()!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+                assertTrue(posted()!!.hasPromotableCharacteristics())
+                instrumentation.runOnMainSync { app.notifications.setEnabled(false) }
+                waitFor { !app.notifications.state.value.saving && !app.notifications.state.value.enabled && posted() == null }
+                instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
+                waitFor { !app.notifications.state.value.saving && posted() != null }
+                assertTrue(posted()!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
+                response("recovery $index")
+                waitFor { posted()?.shortCriticalText != null }
+                assertEquals(1, manager.activeNotifications.count { it.id == DepartureNotifications.NOTIFICATION_ID })
+            }
+            assertEquals(pid, android.os.Process.myPid())
+        } finally {
+            instrumentation.runOnMainSync { app.notifications.stop() }
+            app.predictionAgeSeconds = 0
+            app.failDepartures = false
+            app.journeys.save(original)
+            scenario.close()
+            waitFor { !app.notifications.state.value.saving && posted() == null }
+        }
+    }
+
+    @Test fun stopDuringEnableCannotRestartMonitoringAfterTheSaveCompletes() {
+        var starts = 0
+        val fakeContext = object : ContextWrapper(context) {
+            override fun checkSelfPermission(permission: String) = PackageManager.PERMISSION_GRANTED
+            override fun startForegroundService(service: Intent): ComponentName? { starts++; return null }
+            override fun stopService(service: Intent) = true
+        }
+        val values = MutableStateFlow(NotificationPreferences())
+        val enableStarted = CompletableDeferred<Unit>()
+        val releaseEnable = CompletableDeferred<Unit>()
+        val preferences = object : NotificationPreferencesRepository {
+            override val preferences = values
+            override suspend fun setEnabledBootCount(bootCount: Int?) {
+                if (bootCount != null) { enableStarted.complete(Unit); releaseEnable.await() }
+                values.value = NotificationPreferences(enabledBootCount = bootCount)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = NotificationController(fakeContext, preferences, scope)
+        try {
+            waitFor { controller.state.value.ready }
+            instrumentation.runOnMainSync { controller.setEnabled(true) }
+            waitFor { enableStarted.isCompleted }
+            instrumentation.runOnMainSync { controller.stop() }
+            assertTrue("The pending enable must still keep the switch busy", controller.state.value.saving)
+            releaseEnable.complete(Unit)
+            waitFor { !controller.state.value.saving }
+            assertEquals(0, starts)
+            assertFalse(controller.state.value.enabled)
+            assertNull(values.value.enabledBootCount)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun failedServiceStartRollsBackAndCanBeRetriedInTheSameProcess() {
+        var failStart = true
+        var starts = 0
+        val fakeContext = object : ContextWrapper(context) {
+            override fun checkSelfPermission(permission: String) = PackageManager.PERMISSION_GRANTED
+            override fun startForegroundService(service: Intent): ComponentName? {
+                starts++
+                if (failStart) throw IllegalStateException("Synthetic service start failure")
+                return null
+            }
+            override fun stopService(service: Intent) = true
+        }
+        val values = MutableStateFlow(NotificationPreferences())
+        val preferences = object : NotificationPreferencesRepository {
+            override val preferences = values
+            override suspend fun setEnabledBootCount(bootCount: Int?) {
+                values.value = NotificationPreferences(enabledBootCount = bootCount)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = NotificationController(fakeContext, preferences, scope)
+        try {
+            waitFor { controller.state.value.ready }
+            instrumentation.runOnMainSync { controller.setEnabled(true) }
+            waitFor { !controller.state.value.saving }
+            assertFalse(controller.state.value.enabled)
+            assertNull(values.value.enabledBootCount)
+            assertNotNull("Rollback must not hide the service start error", controller.state.value.error)
+            failStart = false
+            instrumentation.runOnMainSync { controller.setEnabled(true) }
+            waitFor { !controller.state.value.saving && controller.state.value.enabled }
+            assertNull(controller.state.value.error)
+            assertEquals(2, starts)
+        } finally { scope.cancel() }
     }
 
     /** Opt-in physical-device probe; never changes the saved journey or monitoring preferences. */
@@ -124,21 +295,33 @@ class NotificationInstrumentationTest {
         org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("samsungProbe") == "true")
         val renderer = DepartureNotifications(context)
         renderer.createChannel()
-        val content = DepartureNotificationContent.from(fixture(), Instant.now()).copy(
-            station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
+        val now = Instant.now()
+        val board = fixture(now)
+        val stages = listOf(board,
+            board.copy(departures = board.departures.map { it.copy(recorded = now.minusSeconds(181)) }),
+            board.copy(error = "Synthetic offline response"), board.copy(departures = emptyList()), board)
         val id = 9199
-        val notification = renderer.build(content)
         try {
-            manager.notify(id, notification)
-            SystemClock.sleep(2000)
-            val posted = manager.activeNotifications.single { it.id == id }.notification
-            assertTrue("Framework must promote the live fixture", posted.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
+            stages.forEachIndexed { index, state ->
+                val content = DepartureNotificationContent.from(state, Instant.now()).copy(
+                    station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
+                val ambient = !context.getSystemService(android.os.PowerManager::class.java).isInteractive
+                manager.notify(id, renderer.build(content, ambient))
+                SystemClock.sleep(2000)
+                val posted = manager.activeNotifications.single { it.id == id }.notification
+                assertTrue("Framework must keep stage $index promoted",
+                    posted.flags and Notification.FLAG_PROMOTED_ONGOING != 0)
+                assertTrue(posted.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
+            }
             // Hold the real SystemUI card for the external read-only check and visual review.
             val hold = InstrumentationRegistry.getArguments().getString("holdMs")?.toLong() ?: 0L
             val until = SystemClock.elapsedRealtime() + hold.coerceIn(0, 180000)
             while (SystemClock.elapsedRealtime() < until) {
                 SystemClock.sleep(1000)
-                manager.notify(id, notification)
+                val content = DepartureNotificationContent.from(board, Instant.now()).copy(
+                    station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
+                manager.notify(id, renderer.build(content,
+                    !context.getSystemService(android.os.PowerManager::class.java).isInteractive))
             }
         } finally {
             manager.cancel(id)

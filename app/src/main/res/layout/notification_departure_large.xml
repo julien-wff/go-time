@@ -1,59 +1,74 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/notification_content"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:padding="16dp"
-    android:background="@drawable/notification_card">
+    android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingVertical="12dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="10dp">
+        android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:id="@+id/notification_line"
             android:layout_width="wrap_content" android:layout_height="28dp"
-            android:minWidth="28dp" android:paddingHorizontal="6dp" android:gravity="center"
+            android:minWidth="28dp" android:paddingHorizontal="7dp" android:gravity="center"
             android:background="@drawable/notification_line_marker"
             android:maxLines="1" android:textSize="13sp" android:textStyle="bold" />
         <TextView android:id="@+id/notification_route"
             android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="10dp" android:maxLines="2" android:ellipsize="end"
-            android:textColor="@color/notification_ink" android:textSize="13sp" />
+            android:layout_marginStart="10dp" android:maxLines="3" android:ellipsize="end"
+            android:textColor="@color/notification_secondary" android:textSize="14sp" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:background="@drawable/notification_hero" android:orientation="vertical"
-        android:paddingHorizontal="14dp" android:paddingVertical="10dp">
+        android:orientation="vertical" android:paddingTop="10dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
             <TextView android:id="@+id/notification_time"
                 android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
-            <Chronometer android:id="@+id/notification_countdown"
-                android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="12dp" android:textColor="@color/notification_lime"
-                android:textSize="18sp" android:textStyle="bold" />
+                android:textColor="@color/notification_ink" android:textSize="30sp"
+                android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" />
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:orientation="vertical" android:layout_marginStart="12dp" android:gravity="end">
+                <Chronometer android:id="@+id/notification_countdown"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textColor="@color/notification_lime" android:textSize="18sp"
+                    android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" />
+                <TextView android:id="@+id/notification_countdown_minutes"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:visibility="gone" android:textColor="@color/notification_ambient_ink"
+                    android:textSize="18sp" android:fontFamily="sans-serif-medium" />
+            </LinearLayout>
         </LinearLayout>
         <TextView android:id="@+id/notification_detail"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:maxLines="2" android:ellipsize="end"
-            android:textColor="#FFFFFF" android:textSize="12sp" />
+            android:textColor="@color/notification_secondary" android:textSize="13sp" />
     </LinearLayout>
     <TextView android:id="@+id/notification_message"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingTop="8dp" android:maxLines="2" android:ellipsize="end"
-        android:textColor="@color/notification_secondary" android:textSize="12sp" />
+        android:paddingTop="6dp" android:maxLines="3" android:ellipsize="end"
+        android:textColor="@color/notification_secondary" android:textSize="13sp" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:orientation="horizontal" android:gravity="center_vertical|end">
+    <LinearLayout android:id="@+id/notification_following"
+        android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical">
     <TextView android:id="@+id/notification_following_1"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingTop="10dp" android:maxLines="1" android:ellipsize="end"
+        android:maxLines="2" android:ellipsize="end"
         android:textColor="@color/notification_ink" android:textSize="13sp" />
     <TextView android:id="@+id/notification_following_2"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingTop="6dp" android:maxLines="1" android:ellipsize="end"
+        android:paddingTop="4dp" android:maxLines="2" android:ellipsize="end"
         android:textColor="@color/notification_ink" android:textSize="13sp" />
     <TextView android:id="@+id/notification_following_3"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingTop="6dp" android:maxLines="1" android:ellipsize="end"
+        android:paddingTop="4dp" android:maxLines="2" android:ellipsize="end"
         android:textColor="@color/notification_ink" android:textSize="13sp" />
+    </LinearLayout>
     <TextView android:id="@+id/notification_stop"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="end" android:gravity="center"
+        android:gravity="center"
         android:minHeight="48dp" android:minWidth="48dp"
-        android:layout_marginTop="8dp" android:paddingHorizontal="12dp"
+        android:layout_marginStart="10dp" android:paddingHorizontal="12dp"
+        android:background="@drawable/notification_action"
         android:text="@string/notification_stop" android:textSize="14sp" android:textStyle="bold"
         android:textColor="@color/notification_ink" />
+    </LinearLayout>
 </LinearLayout>

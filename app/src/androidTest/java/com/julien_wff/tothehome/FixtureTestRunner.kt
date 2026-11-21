@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import java.io.IOException
 
 // Activity/service tests must never call PRIM or consume the personal API quota.
 class FixtureTestRunner : AndroidJUnitRunner() {
@@ -20,13 +21,16 @@ class FixtureTestRunner : AndroidJUnitRunner() {
 
 class FixtureApplication : ToTheHomeApplication() {
     val requests = AtomicInteger()
+    @Volatile var predictionAgeSeconds = 0L
+    @Volatile var failDepartures = false
     override val departures: DeparturesMonitor by lazy {
         DeparturesMonitor(DeparturesRepository {
             requests.incrementAndGet()
+            if (failDepartures) throw IOException("Synthetic offline response")
             val now = Instant.now()
             listOf(420L, 840L, 1260L, 1800L).mapIndexed { index, seconds ->
                 Departure("fixture-" + index, now.plusSeconds(seconds), now.plusSeconds(seconds),
-                    now, now.plusSeconds(600), "", "ERMU", "5", "", true, 0, false)
+                    now.minusSeconds(predictionAgeSeconds), now.plusSeconds(600), "", "ERMU", "5", "", true, 0, false)
             }
         }, journeys, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }

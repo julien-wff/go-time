@@ -13,6 +13,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class NotificationSettingsState(
     val ready: Boolean = false,
@@ -33,6 +35,9 @@ class NotificationController(
     private val mutableState = MutableStateFlow(NotificationSettingsState())
     val state = mutableState.asStateFlow()
     private var readJob: Job? = null
+    private var sessionGeneration = 0L
+    private var pendingSaves = 0
+    private val writes = Mutex()
 
     init { load() }
 
@@ -42,8 +47,9 @@ class NotificationController(
             try {
                 preferences.preferences.collect { saved ->
                     mutableState.value = mutableState.value.copy(
-                        ready = true, enabled = saved.isEnabled(bootCount),
-                        allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(), error = null,
+                        ready = true, enabled = if (pendingSaves == 0) saved.isEnabled(bootCount) else mutableState.value.enabled,
+                        allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(),
+                        error = if (mutableState.value.ready) mutableState.value.error else null,
                     )
                 }
             } catch (error: CancellationException) {
@@ -71,19 +77,26 @@ class NotificationController(
 
     fun setEnabled(enabled: Boolean) {
         if (!mutableState.value.ready || mutableState.value.saving) return
+        if (!enabled) {
+            stop()
+            return
+        }
         if (enabled && !canNotify()) {
             reconcile()
             return
         }
+        val generation = ++sessionGeneration
         save {
-            preferences.setEnabledBootCount(if (enabled) bootCount else null)
-            mutableState.value = mutableState.value.copy(enabled = enabled)
-            if (enabled) startService() else stopService()
+            preferences.setEnabledBootCount(bootCount)
+            if (generation != sessionGeneration) return@save
+            mutableState.value = mutableState.value.copy(enabled = true)
+            startService()
         }
     }
 
     // A dismissal/Stop must stop execution even if storage is temporarily unavailable.
     fun stop() {
+        sessionGeneration++
         stopService()
         mutableState.value = mutableState.value.copy(enabled = false)
         save { preferences.setEnabledBootCount(null) }
@@ -93,13 +106,9 @@ class NotificationController(
         try {
             context.startForegroundService(Intent(context, DepartureNotificationService::class.java))
         } catch (_: RuntimeException) {
-            stopService()
-            scope.launch {
-                try { preferences.setEnabledBootCount(null) }
-                catch (_: Exception) { /* The visible error also covers a failed rollback. */ }
-                mutableState.value = mutableState.value.copy(enabled = false,
-                    error = "Impossible de démarrer le suivi. Réactivez-le depuis les paramètres.")
-            }
+            stop()
+            mutableState.value = mutableState.value.copy(
+                error = "Impossible de démarrer le suivi. Réactivez-le depuis les paramètres.")
         }
     }
 
@@ -109,16 +118,18 @@ class NotificationController(
     }
 
     private fun save(block: suspend () -> Unit) {
+        pendingSaves++
         mutableState.value = mutableState.value.copy(saving = true, error = null)
         scope.launch {
             try {
-                block()
+                writes.withLock { block() }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 mutableState.value = mutableState.value.copy(error = "Impossible d'enregistrer ce réglage. Réessayez.")
             } finally {
-                mutableState.value = mutableState.value.copy(saving = false)
+                pendingSaves--
+                mutableState.value = mutableState.value.copy(saving = pendingSaves != 0)
             }
         }
     }

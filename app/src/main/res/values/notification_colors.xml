@@ -1,7 +1,8 @@
 <resources>
-    <color name="notification_surface">#F3F5F1</color>
-    <color name="notification_ink">#192A25</color>
-    <color name="notification_secondary">#516158</color>
-    <color name="notification_forest">#193E30</color>
+    <color name="notification_ink">#F5F5F7</color>
+    <color name="notification_secondary">#E0E1E5</color>
     <color name="notification_lime">#D6ECA2</color>
+    <color name="notification_action_surface">#24FFFFFF</color>
+    <color name="notification_ambient_ink">#C8C8CC</color>
+    <color name="notification_ambient_secondary">#A0A0A5</color>
 </resources>
