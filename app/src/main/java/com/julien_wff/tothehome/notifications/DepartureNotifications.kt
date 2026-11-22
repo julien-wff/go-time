@@ -40,6 +40,20 @@ class DepartureNotifications(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    fun checking(): Notification {
+        val stop = PendingIntent.getService(context, 1,
+            Intent(context, DepartureNotificationService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_departure_notification)
+            .setContentTitle("Vérification du lieu de travail")
+            .setContentText("Recherche de votre position…")
+            .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.notification_stop), stop).build())
+            .setDeleteIntent(stop).build()
+    }
+
     fun build(content: DepartureNotificationContent, ambient: Boolean = false,
         locked: Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked): Notification {
         val open = PendingIntent.getActivity(context, 0,

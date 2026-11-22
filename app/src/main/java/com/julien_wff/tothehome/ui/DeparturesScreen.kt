@@ -89,7 +89,7 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
         ) {
             item {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(journey.stop.name.replace(Regex(" \\([^()]*\\)$"), ""), fontSize = 29.sp, lineHeight = 34.sp,
                             fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
                             modifier = Modifier.weight(1f).semantics { heading() })

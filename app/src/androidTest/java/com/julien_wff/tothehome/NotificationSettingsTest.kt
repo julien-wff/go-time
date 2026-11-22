@@ -45,7 +45,7 @@ class NotificationSettingsTest {
             assertTrue(state.value.enabled)
             assertEquals(0, journeySaves)
         }
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Ces réglages s'appliquent immédiatement au trajet enregistré."))
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Notifications en direct"))
         compose.waitForIdle()
         val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -65,7 +65,7 @@ class NotificationSettingsTest {
                     { promotionSettings = it }, {}) }
             } }
         }
-        compose.onNodeWithText("Autorisations de notification").performClick()
+        compose.onNodeWithText("Autoriser les notifications").performClick()
         compose.runOnIdle {
             assertEquals(false, promotionSettings)
             state.value = state.value.copy(allowed = true)
@@ -75,10 +75,10 @@ class NotificationSettingsTest {
             assertEquals(true, promotionSettings)
             state.value = state.value.copy(promotionAllowed = true)
         }
-        compose.onNodeWithText("Réglages des notifications en direct").performClick()
+        compose.onNodeWithText("Notifications en direct").performClick()
         compose.runOnIdle {
             assertEquals(true, promotionSettings)
         }
-        compose.onNodeWithText("Réglages des notifications en direct").assertExists()
+        compose.onNodeWithText("Notifications en direct").assertExists()
     }
 }

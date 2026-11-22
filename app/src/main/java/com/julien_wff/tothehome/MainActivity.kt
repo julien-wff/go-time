@@ -38,12 +38,13 @@ class MainActivity : ComponentActivity() {
         })
         val departures = models[DeparturesViewModel::class.java]
         val settings = models[SettingsViewModel::class.java]
-        setContent { ToTheHomeTheme { AppRoute(departures, settings, app.notifications, openBoardRequest) } }
+        setContent { ToTheHomeTheme { AppRoute(departures, settings, app.notifications, openBoardRequest, app.routine) } }
     }
 
     override fun onResume() {
         super.onResume()
         (application as ToTheHomeApplication).notifications.reconcile()
+        (application as ToTheHomeApplication).routine.reconcile()
     }
 
     override fun onNewIntent(intent: Intent) {

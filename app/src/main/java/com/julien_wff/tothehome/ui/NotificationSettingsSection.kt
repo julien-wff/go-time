@@ -15,16 +15,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.julien_wff.tothehome.notifications.NotificationController
 import com.julien_wff.tothehome.notifications.NotificationSettingsState
 
 @Composable
-fun NotificationSettingsSection(controller: NotificationController) {
+fun NotificationSettingsSection(controller: NotificationController, showAccessAction: Boolean = true) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -53,6 +50,7 @@ fun NotificationSettingsSection(controller: NotificationController) {
         },
         onSystemSettings = openSettings,
         onRetry = controller::load,
+        showAccessAction = showAccessAction,
     )
 }
 
@@ -62,46 +60,34 @@ internal fun NotificationSettingsContent(
     onEnabled: (Boolean) -> Unit,
     onSystemSettings: (Boolean) -> Unit,
     onRetry: () -> Unit,
+    showAccessAction: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val editable = state.ready && !state.saving
     Column {
-        HorizontalDivider(color = colors.outlineVariant)
-        Spacer(Modifier.height(28.dp))
-        Text("Notifications de départ", style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+        SettingsHeading("Notifications")
         Spacer(Modifier.height(8.dp))
-        Text("Suivez votre trajet sans garder l'application ouverte.",
-            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+        Row(Modifier.fillMaxWidth()
             .toggleable(value = state.enabled, enabled = editable, role = Role.Switch, onValueChange = onEnabled)
-            .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Suivre les prochains départs", style = MaterialTheme.typography.bodyLarge)
-                Text(if (state.enabled) "Actif jusqu'à l'arrêt du suivi ou au redémarrage"
-                    else "Désactivé", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            }
+            .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Suivre les prochains départs", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.width(16.dp))
             Switch(checked = state.enabled, onCheckedChange = null, enabled = editable)
         }
-        Text("Compte à rebours dans la Now Bar si disponible",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (state.ready && !state.allowed) {
-            TextButton(onClick = { onSystemSettings(false) }, contentPadding = PaddingValues(vertical = 8.dp)) {
-                Text("Autorisations de notification")
+            if (showAccessAction) SettingsAccessAction("Notifications bloquées", "Autoriser les notifications", editable) {
+                onSystemSettings(false)
+            }
+        } else if (state.ready && !state.promotionAllowed) {
+            SettingsAccessAction("Notifications en direct non autorisées", "Autoriser les notifications en direct", editable) {
+                onSystemSettings(true)
             }
         } else if (state.ready) {
-            TextButton(onClick = { onSystemSettings(true) }, contentPadding = PaddingValues(vertical = 8.dp)) {
-                Text(if (state.promotionAllowed) "Réglages des notifications en direct"
-                    else "Autoriser les notifications en direct")
-            }
+            SettingsRow("Notifications en direct", "Autorisées", editable) { onSystemSettings(true) }
         }
         state.error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
             if (!state.ready) TextButton(onClick = onRetry) { Text("Réessayer") }
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Ces réglages s'appliquent immédiatement au trajet enregistré.",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }

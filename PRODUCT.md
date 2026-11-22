@@ -25,12 +25,12 @@ One familiar, saved journey. It defaults to Transilien J from Asnières-sur-Sein
 - Saving explicitly replaces the active journey. Until then the previous journey stays active. Back discards the draft; rotation retains it. Main termini are offered; exhaustive short-turn destinations are outside this version.
 - The PRIM Navitia catalogue covers all requested modes; live departure coverage is partial. The stop hierarchy bridges catalogue and SIRI identifiers. A missing live response must not imply the service is stopped.
 - Android calls PRIM directly with its own network client and parser. This is a personal build; the current embedded-token approach is not suitable for distributing a private credential (see `README.md`).
-- Automatic refresh every 60 seconds while the board is visible or the user-started notification session is active. Manual refresh and retries share the same coordinator and limit; saving a different journey fetches immediately and restarts the cooldown. Monitoring continues after closing the app and stops on disable, Stop, dismissal or reboot. The session does not survive reboot.
+- Automatic refresh every 60 seconds while the board is visible or a manual/automatic notification session is active. Manual refresh and retries share the coordinator and limit; saving a different journey fetches immediately and restarts the cooldown. Monitoring continues after closing the app. Manual sessions end at reboot; automatic sessions persist their work-area snapshot and expiry for recovery.
 - Cancellation, theoretical times and unavailable delays must remain distinguishable. Never infer zero delay from missing information.
 - Old data must not imply current timing certainty: stale timing statuses, departure countdowns and estimate text are hidden. Countdown text requires a fresh prediction; theoretical times have no live countdown. The current interface intentionally omits uncertainty labels; request failures retain absolute departure times with an explicit warning and hide live timing claims.
 - Empty results are not evidence of a stopped service. The feed is a limited prediction window, not a complete timetable or traffic incident service.
 - The notification requests system Live Update/Now Bar promotion throughout the user-started monitoring session; Samsung controls availability. Temporary unavailable/stale data keeps monitoring visible with a warning and hides unreliable timing. The collapsed capsule and notification center remain native. An undocumented Samsung field supplies only the expanded lock-screen card, preserving Android promotion eligibility. The expanded AOD card retains all departures with black/monochrome styling and a minute countdown. This is verified on the owner's phone with its existing developer override, not a public Samsung compatibility contract. Monitoring applies immediately to the saved journey, independently of draft journey edits.
-- This intermediate version has no work-location, walking-time, automatic scheduling or boarding detection. Background refresh remains subject to Android power management.
+- Optional automatic departure checks presence at a saved work location once each weekday at the selected Paris time. A native Google Maps picker and Places search set the work area. If present, monitoring continues until leaving that area plus the station-travel duration; returning cancels expiry. Away/unknown checks skip the day. No location monitoring runs between sessions. Exact alarms, precise/background location and notification access are required. Travel duration controls notification lifetime, not train countdowns. There is no boarding detection. Background behavior remains subject to Android power management.
 
 ## Brand Commitments
 
@@ -48,7 +48,7 @@ The existing product name is To the Home.
 - Make the next usable departure immediately readable.
 - Preserve the focused workflow for one familiar journey.
 - Keep timing claims honest when predictions, delays or fresh data are unavailable.
-- Refresh only while viewing the board or explicitly monitoring departures, within the shared request limit. Notification countdowns require the same fresh predictions as the board.
+- Refresh only while viewing the board or monitoring departures through a manual session or the user's saved routine, within the shared request limit. Notification countdowns require the same fresh predictions as the board. Keep location work bounded to the daily check and active automatic session.
 - Keep the board header, filters and persisted journey consistent; never show an old journey's results under a new heading.
 
 ## Accessibility & Inclusion

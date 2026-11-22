@@ -37,7 +37,7 @@ fun SettingsScreen(
         JourneyPicker.Line -> "Choisir une ligne"
         JourneyPicker.Stop -> "Choisir un arrêt"
         JourneyPicker.Direction -> "Choisir une direction"
-        null -> "Paramètres"
+        null -> "Mon trajet"
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -59,23 +59,17 @@ fun SettingsScreen(
                         Text("Mon trajet", style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                         Spacer(Modifier.height(8.dp))
-                        Text("Retrouvez les prochains départs de votre trajet habituel.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(24.dp))
                         JourneyField("Ligne", state.line?.let { "${it.mode} ${it.code}".trim() } ?: "Choisir une ligne",
                             state.line?.network.orEmpty(), !state.saving) { onOpenPicker(JourneyPicker.Mode) }
                         JourneyField("Station ou arrêt", state.stop?.name ?: "Choisir un arrêt", "",
                             state.line != null && !state.saving) { onOpenPicker(JourneyPicker.Stop) }
                         JourneyField("Direction", state.direction?.name ?: "Choisir un terminus", "",
                             state.stop != null && !state.saving) { onOpenPicker(JourneyPicker.Direction) }
-                        Spacer(Modifier.height(16.dp))
-                        Text("Seuls les départs ayant ce terminus seront affichés. Les choix proposés sont les destinations principales de la ligne.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         state.saveError?.let {
                             Spacer(Modifier.height(24.dp))
                             Text(it, color = MaterialTheme.colorScheme.error)
                         }
-                        Spacer(Modifier.height(32.dp))
+                        Spacer(Modifier.height(24.dp))
                         Button(onClick = onSave, enabled = state.canSave, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                             if (state.saving) {
                                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -83,9 +77,6 @@ fun SettingsScreen(
                             }
                             Text(if (state.saving) "Enregistrement…" else "Enregistrer")
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text("Le trajet actuel reste affiché jusqu'à l'enregistrement.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     item {
                         Spacer(Modifier.height(28.dp))

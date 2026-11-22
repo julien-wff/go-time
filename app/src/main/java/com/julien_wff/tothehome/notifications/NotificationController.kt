@@ -25,10 +25,11 @@ data class NotificationSettingsState(
     val error: String? = null,
 )
 
-class NotificationController(
+class NotificationController @JvmOverloads constructor(
     private val context: Context,
     private val preferences: NotificationPreferencesRepository,
     private val scope: CoroutineScope,
+    private val onStopped: () -> Unit = {},
 ) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val bootCount get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
@@ -97,6 +98,7 @@ class NotificationController(
     // A dismissal/Stop must stop execution even if storage is temporarily unavailable.
     fun stop() {
         sessionGeneration++
+        onStopped()
         stopService()
         mutableState.value = mutableState.value.copy(enabled = false)
         save { preferences.setEnabledBootCount(null) }

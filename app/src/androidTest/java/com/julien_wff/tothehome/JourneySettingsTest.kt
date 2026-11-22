@@ -161,6 +161,7 @@ class JourneySettingsTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { ToTheHomeTheme { AppRoute(board, settings) } }
         compose.onNodeWithContentDescription("Paramètres").performClick()
+        compose.onNodeWithContentDescription("Modifier le trajet").performClick()
         compose.onNodeWithText("Enregistrer").assertIsNotEnabled()
         compose.onNodeWithText("Ligne").performClick()
         compose.onNodeWithText("Choisir un transport").assertIsDisplayed()
@@ -180,6 +181,7 @@ class JourneySettingsTest {
         compose.onNodeWithTag("journey_search").performTextInput("lyon")
         compose.onNodeWithText("Gare de Lyon").performClick()
         compose.onNodeWithText("Enregistrer").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Retour").performClick()
         compose.onNodeWithText("Châtelet").assertIsDisplayed()
         compose.onNodeWithText("Gare de Lyon").assertIsDisplayed()
         compose.onNodeWithText("Asnières-sur-Seine").assertDoesNotExist()
