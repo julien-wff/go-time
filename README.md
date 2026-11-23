@@ -60,7 +60,7 @@ In **Départ automatique**, select your work location on a native Google map or 
 - The notification ends the configured number of minutes after the first confirmed outside fix. Returning inside the work area cancels that deadline. Travel minutes do not alter train departure countdowns. Existing sessions keep the settings snapshot they started with.
 - Stop/dismissal ends this session while keeping future checks enabled. Disabling the routine also stops its automatic session. An existing manual session takes precedence and still needs no location access.
 - Saved sessions and deadlines recover after process death/reboot; expired deadlines are not restarted, including when recovery is still waiting for a location fix. During a boot, elapsed time protects the walk timer against clock changes. Reboot recovery uses the persisted absolute deadline and revalidates location.
-- Notification updates sleep until refresh, countdown, departure or freshness boundaries rather than waking every second. The 60-second shared departure-request limit remains unchanged.
+- Notification updates sleep until refresh, countdown, departure or freshness boundaries rather than waking every second. Screen-off updates use cancellable wake-up alarms so AOD's minute text advances while the CPU sleeps; awake updates use coroutine delays. Deep idle can still defer alarms. The 60-second shared departure-request limit remains unchanged.
 
 ### Google Maps setup
 

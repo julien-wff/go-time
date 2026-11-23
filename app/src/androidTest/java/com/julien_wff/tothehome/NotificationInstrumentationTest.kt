@@ -129,6 +129,27 @@ class NotificationInstrumentationTest {
         assertTrue(fallback.extras.containsKey(DepartureNotifications.SAMSUNG_EXPANDED_VIEW))
     }
 
+    @Test fun ambientCountdownUpdatesWhenTheNotificationIsReappliedAtAMinuteBoundary() {
+        val renderer = DepartureNotifications(context)
+        renderer.createChannel()
+        val now = Instant.now()
+        val state = fixture(now)
+        fun ambientView(at: Instant): RemoteViews {
+            val content = DepartureNotificationContent.from(state, at)
+            val notification = renderer.build(content, ambient = true)
+            renderer.addSamsungNowBarView(notification, content, ambient = true)
+            return notification.extras.getParcelable(
+                DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)!!
+        }
+        val view = ambientView(now).apply(context, null)
+        val minutes = view.findViewById<TextView>(R.id.notification_countdown_minutes)
+        assertEquals("7 min", minutes.text.toString())
+        ambientView(now.plusSeconds(60)).reapply(context, view)
+        assertEquals("6 min", minutes.text.toString())
+        ambientView(now.plusSeconds(181)).reapply(context, view)
+        assertEquals(View.GONE, minutes.visibility)
+    }
+
     @Test fun sessionRemainsPromotableAcrossUnavailableDataAndAmbientRendering() {
         val renderer = DepartureNotifications(context)
         renderer.createChannel()

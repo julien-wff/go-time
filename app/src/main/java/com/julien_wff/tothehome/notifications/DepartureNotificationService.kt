@@ -1,6 +1,7 @@
 package com.julien_wff.tothehome.notifications
 
 import android.app.Service
+import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -11,6 +12,8 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationManager
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import com.julien_wff.tothehome.ToTheHomeApplication
@@ -18,6 +21,7 @@ import com.julien_wff.tothehome.domain.*
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlin.coroutines.resume
 
 class DepartureNotificationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -216,7 +220,8 @@ class DepartureNotificationService : Service() {
                         } catch (_: SecurityException) { app.notifications.stop(); return@collectLatest }
                     }
                     val next = nextNotificationChange(board, now)
-                    delay(minOf((next.toEpochMilli() - now.toEpochMilli()).coerceAtLeast(1), remaining ?: Long.MAX_VALUE))
+                    awaitNotificationChange(minOf((next.toEpochMilli() - now.toEpochMilli()).coerceAtLeast(1),
+                        remaining ?: Long.MAX_VALUE), ambient)
                 }
             }
         }
@@ -233,6 +238,22 @@ class DepartureNotificationService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+}
+
+internal suspend fun Context.awaitNotificationChange(waitMillis: Long, ambient: Boolean) {
+    if (!ambient) {
+        delay(waitMillis)
+        return
+    }
+    // A coroutine delay cannot wake a sleeping CPU to update AOD's minute text.
+    val alarms = getSystemService(AlarmManager::class.java)
+    suspendCancellableCoroutine<Unit> { continuation ->
+        val listener = AlarmManager.OnAlarmListener { continuation.resume(Unit) }
+        alarms.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + waitMillis, "departure-notification-update", listener,
+            Handler(Looper.getMainLooper()))
+        continuation.invokeOnCancellation { alarms.cancel(listener) }
+    }
 }
 
 internal fun nextNotificationChange(board: DepartureBoardState, now: Instant): Instant {
