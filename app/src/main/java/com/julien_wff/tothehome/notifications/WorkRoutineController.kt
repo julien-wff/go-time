@@ -28,6 +28,7 @@ data class WorkRoutineState(
     val issue: String? = null,
     val error: String? = null,
     val nextCheck: Instant? = null,
+    val starting: Boolean = false,
 )
 
 class WorkRoutineController(
@@ -135,16 +136,33 @@ class WorkRoutineController(
         }
     }
 
-    internal suspend fun checkpoint(now: Instant = Instant.now()): WorkSession? {
+    fun startNow() {
+        val current = state.value
+        if (!current.ready || current.saving || current.starting || stoppingSession || !current.record.routine.enabled ||
+            current.record.session != null || missingAccess() != null ||
+            !notifications.state.value.ready || notifications.state.value.saving || notifications.state.value.enabled) return
+        mutableState.value = current.copy(starting = true, error = null)
+        scope.launch {
+            try {
+                if (checkpoint(manual = true) != null) startService(RESTORE)
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                clearSession()
+                mutableState.value = state.value.copy(error = "Suivi non démarré. Réessayez.")
+            } finally { mutableState.value = state.value.copy(starting = false) }
+        }
+    }
+
+    internal suspend fun checkpoint(now: Instant = Instant.now(), manual: Boolean = false): WorkSession? {
         state.first { it.ready || it.error != null }
         if (!state.value.ready || missingAccess() != null) return null
         val today = now.atZone(WorkZone).toLocalDate()
-        if (today.dayOfWeek.value > 5) return null
+        if (!manual && today.dayOfWeek.value > 5) return null
         val startedGeneration = generation
         var claimed: RoutineRecord? = null
         writes.withLock { repository.update { saved ->
-            if (!saved.routine.enabled || saved.handledDate == today || saved.session != null ||
-                now.atZone(WorkZone).toLocalTime().isBefore(saved.routine.checkTime)) saved
+            if (!saved.routine.enabled || saved.session != null || (!manual && (saved.handledDate == today ||
+                now.atZone(WorkZone).toLocalTime().isBefore(saved.routine.checkTime)))) saved
             else saved.copy(handledDate = today, outcome = null).also { claimed = it }
         } }
         val record = claimed ?: return null

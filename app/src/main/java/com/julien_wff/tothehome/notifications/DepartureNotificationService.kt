@@ -116,7 +116,8 @@ class DepartureNotificationService : Service() {
         routine.scheduleExpiry(session)
         var fix = locations.current(timeoutMillis = 10_000)
         if (fix == null || locations.presence(fix, session.location) == WorkPresence.Uncertain)
-            fix = locations.current(highAccuracy = true, timeoutMillis = 20_000)
+            fix = locations.current(highAccuracy = true, timeoutMillis = 20_000,
+                maxAccuracyMeters = session.location.radiusMeters / 2f)
         if (session.remainingMillis(Instant.now(), SystemClock.elapsedRealtime(), routine.bootCount)?.let { it <= 0 } == true) {
             app.notifications.stop(); return
         }

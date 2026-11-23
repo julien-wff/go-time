@@ -12,6 +12,7 @@ import android.os.SystemClock
 import com.julien_wff.tothehome.domain.*
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -25,8 +26,13 @@ class WorkLocationProvider(private val context: Context) {
         LocationManager.GPS_PROVIDER).firstOrNull { manager.hasProvider(it) && manager.isProviderEnabled(it) }
 
     @android.annotation.SuppressLint("MissingPermission")
-    suspend fun current(highAccuracy: Boolean = false, timeoutMillis: Long = 20_000): Location? {
+    suspend fun current(highAccuracy: Boolean = false, timeoutMillis: Long = 20_000,
+        maxAccuracyMeters: Float = Float.MAX_VALUE): Location? {
         if (!precise || !enabled) return null
+        if (highAccuracy) return withTimeoutOrNull(timeoutMillis) {
+            // A one-shot retry can immediately return the same coarse fix on Samsung.
+            updates(highAccuracy = true).firstOrNull { it.accuracy <= maxAccuracyMeters }
+        }
         val provider = provider() ?: return null
         return withTimeoutOrNull(timeoutMillis) {
             suspendCancellableCoroutine { continuation ->
@@ -48,17 +54,25 @@ class WorkLocationProvider(private val context: Context) {
 
     @android.annotation.SuppressLint("MissingPermission")
     fun updates(highAccuracy: Boolean = false) = callbackFlow {
-        val provider = provider()
-        if (!precise || provider == null) { close(); return@callbackFlow }
+        val providers = (if (highAccuracy) listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER) else listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER))
+            .filter { manager.hasProvider(it) && manager.isProviderEnabled(it) }
+            .ifEmpty { listOfNotNull(provider()) }
+        if (!precise || !enabled || providers.isEmpty()) { close(); return@callbackFlow }
         val listener = LocationListener { if (fresh(it)) trySend(it) }
-        try {
-            manager.requestLocationUpdates(provider, LocationRequest.Builder(if (highAccuracy) 5_000 else 30_000)
+        val request = LocationRequest.Builder(if (highAccuracy) 5_000 else 30_000)
                 .setQuality(if (highAccuracy) LocationRequest.QUALITY_HIGH_ACCURACY else LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)
                 .setMinUpdateIntervalMillis(if (highAccuracy) 5_000 else 15_000)
                 .setMinUpdateDistanceMeters(0f)
-                .apply { if (highAccuracy) setDurationMillis(30_000) }.build(),
-                context.mainExecutor, listener)
-        } catch (error: RuntimeException) { close(error) }
+                .apply { if (highAccuracy) setDurationMillis(30_000) }.build()
+        var registered = false
+        for (provider in providers) {
+            try {
+                manager.requestLocationUpdates(provider, request, context.mainExecutor, listener)
+                registered = true
+            } catch (_: RuntimeException) { /* Other available providers can still supply a fix. */ }
+        }
+        if (!registered) close()
         awaitClose { manager.removeUpdates(listener) }
     }
 

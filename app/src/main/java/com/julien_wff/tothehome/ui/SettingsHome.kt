@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -68,16 +69,19 @@ fun SettingsHome(journey: Journey, onBack: () -> Unit, onJourney: () -> Unit,
                     }
                     SettingsDivider()
                 }
-                if (routine != null) item { WorkRoutineSettings(routine, onLocation) }
+                if (routine != null) item { WorkRoutineSettings(routine, onLocation, notifications) }
                 if (notifications != null) item {
                     val routineState = routine?.state?.collectAsStateWithLifecycle()?.value
                     val automatic = routineState?.record?.session
                     if (automatic != null) {
                         SettingsHeading("Notifications")
                         Spacer(Modifier.height(8.dp))
-                        Text(if (automatic.phase == WorkPhase.Walking) "Arrêt prévu à " +
-                            DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(automatic.deadline)
-                            else "Au travail",
+                        Text(when (automatic.phase) {
+                            WorkPhase.Walking -> "Arrêt prévu à " +
+                                DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(automatic.deadline)
+                            WorkPhase.Checking -> "Vérification de votre présence…"
+                            WorkPhase.AtWork -> "Au travail"
+                        },
                             style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 16.dp))
                         TextButton(onClick = notifications::stop) { Text("Arrêter le suivi") }
                     } else NotificationSettingsSection(notifications, showAccessAction =
@@ -127,8 +131,9 @@ internal fun SettingsAccessAction(title: String, action: String, enabled: Boolea
 }
 
 @Composable
-private fun WorkRoutineSettings(controller: WorkRoutineController, onLocation: () -> Unit) {
+private fun WorkRoutineSettings(controller: WorkRoutineController, onLocation: () -> Unit, notifications: NotificationController?) {
     val state by controller.state.collectAsStateWithLifecycle()
+    val notificationState = notifications?.state?.collectAsStateWithLifecycle()?.value
     val routine = state.record.routine
     val context = LocalContext.current
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
@@ -178,7 +183,10 @@ private fun WorkRoutineSettings(controller: WorkRoutineController, onLocation: (
         }
     }
     WorkRoutineSettingsContent(state, { controller.saveRoutine { r -> r.copy(enabled = it) } }, onLocation,
-        { dialog = "time" }, { dialog = "duration" }, fixAccess, address)
+        { dialog = "time" }, { dialog = "duration" }, fixAccess, address,
+        onStartNow = controller::startNow,
+        onStartFailure = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() },
+        manualMonitoring = notificationState == null || !notificationState.ready || notificationState.saving || notificationState.enabled)
     when (dialog) {
         "time" -> RoutineTimeDialog(routine.checkTime, { dialog = null }) { time ->
             controller.saveRoutine { it.copy(checkTime = time) }; dialog = null
@@ -207,9 +215,20 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 @Composable
 internal fun WorkRoutineSettingsContent(state: WorkRoutineState, onEnabled: (Boolean) -> Unit,
     onLocation: () -> Unit, onTime: () -> Unit, onDuration: () -> Unit, onFixAccess: () -> Unit,
-    address: String? = null) {
+    address: String? = null, onStartNow: () -> Unit = {}, manualMonitoring: Boolean = false,
+    onStartFailure: (String) -> Unit = {}) {
     val routine = state.record.routine
     val editable = state.ready && !state.saving
+    var awaitingStartResult by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(awaitingStartResult, state.starting, state.error, state.record.outcome, state.record.session?.phase) {
+        if (awaitingStartResult && !state.starting) {
+            if (state.record.session?.phase == WorkPhase.AtWork) awaitingStartResult = false
+            else (state.error ?: state.record.outcome)?.let {
+                awaitingStartResult = false
+                onStartFailure(it)
+            }
+        }
+    }
     Column {
         SettingsHeading("Départ automatique")
         Spacer(Modifier.height(8.dp))
@@ -240,6 +259,26 @@ internal fun WorkRoutineSettingsContent(state: WorkRoutineState, onEnabled: (Boo
             Text("Prochaine vérification : " + DateTimeFormatter.ofPattern("EEEE d MMMM à HH:mm", Locale.FRANCE)
                 .withZone(WorkZone).format(state.nextCheck), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary)
+        }
+        if (routine.enabled) {
+            val checking = state.starting || state.record.session?.phase == WorkPhase.Checking
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(onClick = { awaitingStartResult = true; onStartNow() },
+                enabled = editable && state.issue == null && !manualMonitoring && !checking && state.record.session == null,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                if (checking) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(when {
+                    checking -> "Vérification de votre présence…"
+                    state.record.session != null || manualMonitoring -> "Suivi en cours"
+                    else -> "Démarrer maintenant"
+                })
+            }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         SettingsDivider()

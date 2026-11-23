@@ -51,6 +51,7 @@ class WorkRoutineInstrumentationTest {
             Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
         shell("appops set ${context.packageName} SCHEDULE_EXACT_ALARM allow")
+        shell("appops set --uid ${context.packageName} SCHEDULE_EXACT_ALARM allow")
         shell("appops set ${context.packageName} android:mock_location allow")
     }
 
@@ -154,6 +155,122 @@ class WorkRoutineInstrumentationTest {
         } finally {
             scope.cancel(); scope.coroutineContext.job.join()
             instrumentation.runOnMainSync { app.routine.reconcile() }
+        }
+    }
+
+    @Test fun manualCheckpointBypassesTheScheduleButRejectsActiveAndDisabledRoutines() = runBlocking {
+        access()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val saturday = Instant.parse("2026-11-21T08:00:00Z")
+        val today = saturday.atZone(WorkZone).toLocalDate()
+        val records = MutableStateFlow(RoutineRecord(WorkRoutine(true, work), handledDate = today))
+        val repository = object : WorkRoutineRepository {
+            override val records = records
+            override suspend fun update(transform: (RoutineRecord) -> RoutineRecord) { records.value = transform(records.value) }
+        }
+        val notificationPreferences = object : NotificationPreferencesRepository {
+            override val preferences = MutableStateFlow(NotificationPreferences())
+            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = NotificationPreferences(bootCount) }
+        }
+        val controller = withContext(Dispatchers.Main) {
+            WorkRoutineController(context, repository, NotificationController(context, notificationPreferences, scope), scope)
+        }
+        try {
+            waitFor { controller.state.value.ready }
+            assertNull(controller.checkpoint(saturday))
+            val session = controller.checkpoint(saturday, manual = true)
+            assertNotNull(session)
+            assertEquals(WorkPhase.Checking, session!!.phase)
+            assertEquals(today, records.value.handledDate)
+            assertNull(controller.checkpoint(saturday, manual = true))
+            records.value = records.value.copy(session = null, routine = records.value.routine.copy(enabled = false))
+            assertNull(controller.checkpoint(saturday, manual = true))
+        } finally {
+            scope.cancel(); scope.coroutineContext.job.join()
+            instrumentation.runOnMainSync { app.routine.reconcile() }
+        }
+    }
+
+    @Test fun manualStartChecksTheZoneAndCanRetryAfterAnOutsideCheck() = runBlocking {
+        access()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val original = preferences.records.first()
+        waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
+        instrumentation.runOnMainSync { app.notifications.stop() }
+        waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
+        val locations = mockProvider()
+        try {
+            val today = Instant.now().atZone(WorkZone).toLocalDate()
+            preferences.update { RoutineRecord(WorkRoutine(true, work, checkTime = LocalTime.MAX), handledDate = today) }
+            waitFor { app.routine.state.value.record.routine.checkTime == LocalTime.MAX }
+            locations.fix(work.latitude + 0.02)
+            instrumentation.runOnMainSync { app.routine.startNow(); app.routine.startNow() }
+            waitFor { app.routine.state.value.record.outcome?.contains("Absent") == true }
+            waitFor { app.routine.state.value.record.session == null && !app.notifications.state.value.saving }
+            assertTrue(manager.activeNotifications.none { it.id == DepartureNotifications.NOTIFICATION_ID })
+            locations.fix(work.latitude)
+            instrumentation.runOnMainSync { app.routine.startNow() }
+            waitFor { app.routine.state.value.record.session?.phase == WorkPhase.AtWork }
+            val sessionId = app.routine.state.value.record.session!!.id
+            instrumentation.runOnMainSync { app.routine.startNow() }
+            assertEquals(sessionId, app.routine.state.value.record.session!!.id)
+            assertFalse(app.notifications.state.value.enabled)
+            assertEquals(LocalTime.MAX, app.routine.state.value.record.routine.checkTime)
+        } finally {
+            instrumentation.runOnMainSync { app.notifications.stop() }
+            waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
+            preferences.update { original.copy(session = null) }
+            locations.removeTestProvider(LocationManager.FUSED_PROVIDER)
+            shell("appops set ${context.packageName} android:mock_location default")
+            scenario.close()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun manualStartWaitsForAnAccurateNetworkFixWhenFusedStaysCoarse() = runBlocking {
+        access()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val original = preferences.records.first()
+        waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
+        instrumentation.runOnMainSync { app.notifications.stop() }
+        waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
+        val locations = mockProvider()
+        locations.addTestProvider(LocationManager.NETWORK_PROVIDER, false, false, false, false, true, true, true,
+            Criteria.POWER_LOW, Criteria.ACCURACY_FINE)
+        locations.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+        val fixes = launch {
+            while (isActive) {
+                for ((provider, accuracy) in listOf(LocationManager.FUSED_PROVIDER to 100f, LocationManager.NETWORK_PROVIDER to 10f)) {
+                    locations.setTestProviderLocation(provider, Location(provider).apply {
+                        latitude = work.latitude; longitude = work.longitude; this.accuracy = accuracy
+                        time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                    })
+                }
+                delay(200)
+            }
+        }
+        try {
+            preferences.update { RoutineRecord(WorkRoutine(true, work.copy(radiusMeters = 50), checkTime = LocalTime.MAX)) }
+            waitFor { app.routine.state.value.record.routine.location?.radiusMeters == 50 }
+            delay(250)
+            instrumentation.runOnMainSync { app.routine.startNow() }
+            withTimeout(5000) {
+                waitFor { app.routine.state.value.record.session?.phase == WorkPhase.AtWork ||
+                    app.routine.state.value.record.outcome?.startsWith("Position non confirmée") == true }
+            }
+            assertEquals("A coarse fused fix must not end verification before a precise network fix arrives",
+                WorkPhase.AtWork, app.routine.state.value.record.session?.phase)
+        } finally {
+            fixes.cancelAndJoin()
+            instrumentation.runOnMainSync { app.notifications.stop() }
+            waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
+            preferences.update { original.copy(session = null) }
+            locations.removeTestProvider(LocationManager.FUSED_PROVIDER)
+            locations.removeTestProvider(LocationManager.NETWORK_PROVIDER)
+            shell("appops set ${context.packageName} android:mock_location default")
+            scenario.close()
         }
     }
 
