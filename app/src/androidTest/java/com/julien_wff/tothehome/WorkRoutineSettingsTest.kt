@@ -38,6 +38,38 @@ import org.junit.runner.RunWith
 class WorkRoutineSettingsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun activeSessionRemainsReadableAndCanBeStopped() {
+        val dark = mutableStateOf(false)
+        val session = mutableStateOf(WorkSession(WorkLocation(48.9, 2.3), 10,
+            WorkPhase.AtWork, bootCount = 0))
+        var stops = 0
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, if (dark.value) 1.3f else 1f)) {
+                ToTheHomeTheme(dark.value) { Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.width(360.dp).padding(24.dp)) {
+                        SettingsHeading("Notifications")
+                        Spacer(Modifier.height(8.dp))
+                        ActiveRoutineSession(session.value) { stops++ }
+                    }
+                } }
+            }
+        }
+        compose.onNodeWithText("Au travail").assertIsDisplayed()
+        capture("session-panel-light")
+        compose.onNodeWithText("Arr\u00eater le suivi").performClick()
+        compose.runOnIdle { assertEquals(1, stops); dark.value = true }
+        capture("session-panel-dark-large")
+        compose.runOnIdle { session.value = session.value.copy(phase = WorkPhase.Checking) }
+        compose.onNodeWithText("V\u00e9rification de votre pr\u00e9sence\u2026").assertIsDisplayed()
+        capture("session-panel-checking-dark-large")
+        compose.runOnIdle { session.value = session.value.copy(phase = WorkPhase.Walking,
+            exitAt = Instant.parse("2026-11-23T17:00:00Z"),
+            deadline = Instant.parse("2026-11-23T17:10:00Z")) }
+        compose.onNodeWithText("Arr\u00eat pr\u00e9vu \u00e0 18:10").assertIsDisplayed()
+        capture("session-panel-walking-dark-large")
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
@@ -76,17 +77,36 @@ fun SettingsHome(journey: Journey, onBack: () -> Unit, onJourney: () -> Unit,
                     if (automatic != null) {
                         SettingsHeading("Notifications")
                         Spacer(Modifier.height(8.dp))
-                        Text(when (automatic.phase) {
-                            WorkPhase.Walking -> "Arrêt prévu à " +
-                                DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(automatic.deadline)
-                            WorkPhase.Checking -> "Vérification de votre présence…"
-                            WorkPhase.AtWork -> "Au travail"
-                        },
-                            style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 16.dp))
-                        TextButton(onClick = notifications::stop) { Text("Arrêter le suivi") }
+                        ActiveRoutineSession(automatic, notifications::stop)
                     } else NotificationSettingsSection(notifications, showAccessAction =
                         routineState?.record?.routine?.enabled != true || routineState.issue != "Autoriser les notifications")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ActiveRoutineSession(session: WorkSession, onStop: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(painterResource(R.drawable.ic_departure_notification), null, Modifier.size(24.dp))
+                Text(when (session.phase) {
+                    WorkPhase.Walking -> "Arr\u00eat pr\u00e9vu \u00e0 " +
+                        DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(session.deadline)
+                    WorkPhase.Checking -> "V\u00e9rification de votre pr\u00e9sence\u2026"
+                    WorkPhase.AtWork -> "Au travail"
+                }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            }
+            OutlinedButton(onClick = onStop,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Arr\u00eater le suivi")
             }
         }
     }
