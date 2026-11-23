@@ -6,7 +6,7 @@ import android.app.AlarmManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -74,12 +74,9 @@ fun SettingsHome(journey: Journey, onBack: () -> Unit, onJourney: () -> Unit,
                 if (notifications != null) item {
                     val routineState = routine?.state?.collectAsStateWithLifecycle()?.value
                     val automatic = routineState?.record?.session
-                    if (automatic != null) {
-                        SettingsHeading("Notifications")
-                        Spacer(Modifier.height(8.dp))
-                        ActiveRoutineSession(automatic, notifications::stop)
-                    } else NotificationSettingsSection(notifications, showAccessAction =
-                        routineState?.record?.routine?.enabled != true || routineState.issue != "Autoriser les notifications")
+                    NotificationSettingsSection(notifications, showAccessAction =
+                        routineState?.record?.routine?.enabled != true || routineState.issue != "Autoriser les notifications",
+                        activeSession = automatic)
                 }
             }
         }
@@ -174,7 +171,7 @@ private fun WorkRoutineSettings(controller: WorkRoutineController, onLocation: (
         if (work != null) value = controller.addresses.address(work.latitude, work.longitude)
     }
     fun appSettings() { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        Uri.parse("package:${context.packageName}"))) }
+        "package:${context.packageName}".toUri())) }
     val fixAccess: () -> Unit = {
         when {
             routine.location == null && routine.placeId == null -> onLocation()
@@ -198,7 +195,7 @@ private fun WorkRoutineSettings(controller: WorkRoutineController, onLocation: (
             !controller.locations.background -> dialog = "background"
             !controller.locations.enabled -> context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() ->
-                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
             else -> appSettings()
         }
     }

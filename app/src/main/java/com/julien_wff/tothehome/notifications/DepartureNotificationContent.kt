@@ -25,17 +25,32 @@ data class DepartureNotificationContent(
     val followingTimes: List<String>,
     val message: String?,
     val countdownMinutes: Int? = null,
+    val leaveByCountdown: Boolean = false,
+    val countdownEstimated: Boolean = false,
+    val pillCountdownMinutes: Int? = countdownMinutes,
 ) {
+    val countdownLabel get() = if (leaveByCountdown) "Partir dans" else "Dans"
     val route get() = station + " → " + direction
     val title get() = if (time != null) line + " · Départ à " + time else line + " · Prochains départs"
     val summary get() = listOfNotNull(platform, status, message).joinToString(" · ")
 
     companion object {
-        fun from(state: DepartureBoardState, now: Instant): DepartureNotificationContent {
-            val rows = state.departures.filter { it.time.isAfter(now) }
+        fun from(state: DepartureBoardState, now: Instant,
+            leaveByTravelMinutes: Int? = null): DepartureNotificationContent {
+            val upcoming = state.departures.filter { it.time.isAfter(now) }
+            val rows = upcoming.filter { notificationCountdownTime(it.time, leaveByTravelMinutes).isAfter(now) }
             val next = rows.firstOrNull { !it.cancelled }
             val failed = state.error != null || !state.ready
             val live = next != null && !failed && next.predicted && next.isFresh(now)
+            val leaveBy = leaveByTravelMinutes != null
+            val showCountdown = live || (leaveBy && state.ready && next != null)
+            val followingRows = rows.filter { it.id != next?.id }.take(3)
+            fun countdownTime(row: Departure) = notificationCountdownTime(row.time, leaveByTravelMinutes)
+            fun rowTime(row: Departure): String = when {
+                leaveBy && state.ready && !row.cancelled -> "Train de ${notificationClock.format(row.time)} · Partir dans ${notificationCountdownMinutes(now, countdownTime(row))} min"
+                leaveBy -> "Train de ${notificationClock.format(row.time)}"
+                else -> notificationClock.format(row.time)
+            }
             return DepartureNotificationContent(
                 line = state.journey.line.code,
                 lineColor = state.journey.line.color,
@@ -47,30 +62,36 @@ data class DepartureNotificationContent(
                     (if (state.journey.line.rail) "Voie " else "Quai ") + it
                 },
                 status = next?.let { status(it, now, failed, state.journey.line.rail) },
-                countdownAt = next?.time?.takeIf { live },
-                countdownMinutes = next?.time?.takeIf { live }?.let {
-                    ceil(java.time.Duration.between(now, it).toMillis() / 60000.0).toInt().coerceAtLeast(1)
+                countdownAt = next?.takeIf { showCountdown }?.let(::countdownTime),
+                countdownMinutes = next?.takeIf { showCountdown }?.let { notificationCountdownMinutes(now, countdownTime(it)) },
+                leaveByCountdown = leaveBy,
+                countdownEstimated = showCountdown && !live,
+                pillCountdownMinutes = next?.takeIf { state.ready }?.let {
+                    notificationCountdownMinutes(now, countdownTime(it))
                 },
-                following = rows.filter { it.id != next?.id }.take(3).map { row ->
-                    listOfNotNull(
-                        notificationClock.format(row.time),
+                following = followingRows.map { row ->
+                    if (leaveBy) rowTime(row) + if (row.cancelled) " · Supprimé" else ""
+                    else listOfNotNull(
+                        rowTime(row),
                         row.platform.takeIf { it.isNotBlank() }?.let {
                             (if (state.journey.line.rail) "Voie " else "Quai ") + it
                         },
                         status(row, now, failed, state.journey.line.rail),
                     ).joinToString(" · ")
                 },
-                followingTimes = rows.filter { it.id != next?.id }.take(3).map { row ->
-                    notificationClock.format(row.time) + if (row.cancelled) " (supprimé)" else ""
+                followingTimes = followingRows.map { row ->
+                    rowTime(row) + if (row.cancelled) " (supprimé)" else ""
                 },
                 message = when {
                     state.error != null -> if (rows.isEmpty()) "Horaires indisponibles · Nouvel essai automatique"
                         else "Actualisation impossible · Derniers horaires conservés"
                     !state.ready -> "Chargement du trajet…"
                     state.updatedAt == null -> "Recherche des prochains départs…"
+                    rows.isEmpty() && leaveBy && upcoming.isNotEmpty() -> "Aucun départ accessible pour le moment"
                     rows.isEmpty() -> "Aucun départ annoncé"
                     next == null -> "Aucun départ disponible"
                     !next.isFresh(now) -> "Horaires à actualiser · Nouvel essai automatique"
+                    leaveBy && rows.any { !it.cancelled && (!it.predicted || !it.isFresh(now)) } -> "Horaires à confirmer"
                     else -> null
                 },
             )
@@ -88,3 +109,9 @@ data class DepartureNotificationContent(
         }
     }
 }
+
+internal fun notificationCountdownTime(departureTime: Instant, leaveByTravelMinutes: Int?): Instant =
+    departureTime.minusSeconds(leaveByTravelMinutes?.let { (it + 2) * 60L } ?: 0)
+
+private fun notificationCountdownMinutes(now: Instant, target: Instant): Int =
+    ceil(java.time.Duration.between(now, target).toMillis() / 60000.0).toInt().coerceAtLeast(1)

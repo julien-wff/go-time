@@ -72,7 +72,6 @@ fun DeparturesRoute(model: DeparturesViewModel, onSettings: () -> Unit = {}) {
     } else DeparturesScreen(state, now, model::refresh, onSettings)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit, onSettings: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
@@ -199,7 +198,6 @@ private fun timing(row: Departure, now: Instant, failed: Boolean, rail: Boolean)
     else -> "À l’heure"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NextDeparture(row: Departure, now: Instant, failed: Boolean, journey: Journey) {
     val remaining = countdown(row, now, failed)

@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 data class NotificationSettingsState(
     val ready: Boolean = false,
     val enabled: Boolean = false,
+    val leaveByCountdownEnabled: Boolean = false,
     val allowed: Boolean = false,
     val promotionAllowed: Boolean = false,
     val saving: Boolean = false,
@@ -49,6 +50,7 @@ class NotificationController @JvmOverloads constructor(
                 preferences.preferences.collect { saved ->
                     mutableState.value = mutableState.value.copy(
                         ready = true, enabled = if (pendingSaves == 0) saved.isEnabled(bootCount) else mutableState.value.enabled,
+                        leaveByCountdownEnabled = saved.leaveByCountdownEnabled,
                         allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(),
                         error = if (mutableState.value.ready) mutableState.value.error else null,
                     )
@@ -82,7 +84,7 @@ class NotificationController @JvmOverloads constructor(
             stop()
             return
         }
-        if (enabled && !canNotify()) {
+        if (!canNotify()) {
             reconcile()
             return
         }
@@ -93,6 +95,11 @@ class NotificationController @JvmOverloads constructor(
             mutableState.value = mutableState.value.copy(enabled = true)
             startService()
         }
+    }
+
+    fun setLeaveByCountdownEnabled(enabled: Boolean) {
+        if (!mutableState.value.ready || mutableState.value.saving) return
+        save { preferences.setLeaveByCountdownEnabled(enabled) }
     }
 
     // A dismissal/Stop must stop execution even if storage is temporarily unavailable.

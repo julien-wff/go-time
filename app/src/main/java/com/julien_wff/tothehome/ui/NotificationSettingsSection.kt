@@ -19,9 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.julien_wff.tothehome.notifications.NotificationController
 import com.julien_wff.tothehome.notifications.NotificationSettingsState
+import com.julien_wff.tothehome.domain.WorkSession
 
 @Composable
-fun NotificationSettingsSection(controller: NotificationController, showAccessAction: Boolean = true) {
+fun NotificationSettingsSection(controller: NotificationController, showAccessAction: Boolean = true,
+    activeSession: WorkSession? = null) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -51,6 +53,9 @@ fun NotificationSettingsSection(controller: NotificationController, showAccessAc
         onSystemSettings = openSettings,
         onRetry = controller::load,
         showAccessAction = showAccessAction,
+        activeSession = activeSession,
+        onStop = controller::stop,
+        onLeaveByCountdown = controller::setLeaveByCountdownEnabled,
     )
 }
 
@@ -61,29 +66,48 @@ internal fun NotificationSettingsContent(
     onSystemSettings: (Boolean) -> Unit,
     onRetry: () -> Unit,
     showAccessAction: Boolean = true,
+    activeSession: WorkSession? = null,
+    onStop: () -> Unit = {},
+    onLeaveByCountdown: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val editable = state.ready && !state.saving
     Column {
         SettingsHeading("Notifications")
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth()
-            .toggleable(value = state.enabled, enabled = editable, role = Role.Switch, onValueChange = onEnabled)
-            .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Suivre les prochains départs", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.width(16.dp))
-            Switch(checked = state.enabled, onCheckedChange = null, enabled = editable)
+        if (activeSession != null) {
+            ActiveRoutineSession(activeSession, onStop)
+        } else {
+            Row(Modifier.fillMaxWidth()
+                .toggleable(value = state.enabled, enabled = editable, role = Role.Switch, onValueChange = onEnabled)
+                .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Suivre les prochains départs", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.width(16.dp))
+                Switch(checked = state.enabled, onCheckedChange = null, enabled = editable)
+            }
+            if (state.ready && !state.allowed) {
+                if (showAccessAction) SettingsAccessAction("Notifications bloquées", "Autoriser les notifications", editable) {
+                    onSystemSettings(false)
+                }
+            } else if (state.ready && !state.promotionAllowed) {
+                SettingsAccessAction("Notifications en direct non autorisées", "Autoriser les notifications en direct", editable) {
+                    onSystemSettings(true)
+                }
+            } else if (state.ready) {
+                SettingsRow("Notifications en direct", "Autorisées", editable) { onSystemSettings(true) }
+            }
         }
-        if (state.ready && !state.allowed) {
-            if (showAccessAction) SettingsAccessAction("Notifications bloquées", "Autoriser les notifications", editable) {
-                onSystemSettings(false)
+        Row(Modifier.fillMaxWidth()
+            .toggleable(value = state.leaveByCountdownEnabled, enabled = editable,
+                role = Role.Switch, onValueChange = onLeaveByCountdown)
+            .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Compte à rebours avant de partir", style = MaterialTheme.typography.bodyLarge)
+                Text("Au travail, afficher le temps avant de partir.",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
-        } else if (state.ready && !state.promotionAllowed) {
-            SettingsAccessAction("Notifications en direct non autorisées", "Autoriser les notifications en direct", editable) {
-                onSystemSettings(true)
-            }
-        } else if (state.ready) {
-            SettingsRow("Notifications en direct", "Autorisées", editable) { onSystemSettings(true) }
+            Spacer(Modifier.width(16.dp))
+            Switch(checked = state.leaveByCountdownEnabled, onCheckedChange = null, enabled = editable)
         }
         state.error?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)

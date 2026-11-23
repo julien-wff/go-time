@@ -48,7 +48,7 @@ Open **Paramètres**, then **Notifications**. Turn on **Suivre les prochains dé
 - Tap the notification or expanded card to open the board; **Arrêter**, disabling the manual switch, or dismissing the notification ends the current session. Monitoring continues after closing/removing the app task. Manual sessions end at reboot; automatic sessions persist their work area and deadline for recovery. The old style selector is removed; existing saved style values are ignored.
 - Notification permission is requested when enabling. Blocked notifications prevent background monitoring; settings provide links to system notification/promotion controls.
 - The foreground service shares the board's data, cooldown and journey-change protection. Native critical text updates at minute boundaries; custom content uses a system chronometer. Local departure/freshness boundaries change the notification without extra network requests. Stale, failed or theoretical data keeps absolute times without a live timer.
-- Polling is best effort under Android/Samsung power management. No battery exemption, walking-time subtraction or boarding detection is included.
+- Polling is best effort under Android/Samsung power management. No battery exemption or boarding detection is included.
 
 ## Automatic work departure
 
@@ -59,10 +59,16 @@ In **Départ automatique**, select your work location on a native Google map or 
 - There are no standing location requests or departure polls between sessions unless the board is visible. The check uses at most 30 seconds of location acquisition; Android may briefly show a quiet verification notification. Departure polling and Live Update promotion start only after presence is confirmed.
 - Active sessions request balanced location updates at a 30-second target interval. An exit needs two accurate outside fixes at least 15 seconds apart, beyond the radius plus a 50 m margin. A possible exit triggers a higher-accuracy burst bounded to 30 seconds. Native/OEM location delivery and indoor reception can still introduce delays.
 - Presence verification retries an inadequate fix with a bounded 20-second acquisition from available fused, network and GPS providers, waiting for the work area's required accuracy. This avoids immediately rejecting the same coarse fused fix on Samsung. Balanced session tracking also listens to the network provider; GPS stays limited to accuracy bursts unless no balanced provider is available.
-- The notification ends the configured number of minutes after the first confirmed outside fix. Returning inside the work area cancels that deadline. Travel minutes do not alter train departure countdowns. Existing sessions keep the settings snapshot they started with.
+- The notification ends the configured number of minutes after the first confirmed outside fix. Returning inside the work area cancels that deadline. Travel minutes alter countdowns only when the optional leave-by setting is enabled and the automatic session is at work. Existing sessions keep the settings snapshot they started with.
 - Stop/dismissal ends this session while keeping future checks enabled. Disabling the routine also stops its automatic session. An existing manual session takes precedence and still needs no location access.
 - Saved sessions and deadlines recover after process death/reboot; expired deadlines are not restarted, including when recovery is still waiting for a location fix. During a boot, elapsed time protects the walk timer against clock changes. Reboot recovery uses the persisted absolute deadline and revalidates location.
 - Notification updates sleep until refresh, countdown, departure or freshness boundaries rather than waking every second. Screen-off updates use cancellable wake-up alarms so AOD's minute text advances while the CPU sleeps; awake updates use coroutine delays. Deep idle can still defer alarms. The 60-second shared departure-request limit remains unchanged.
+
+### Leave-by countdowns
+
+In **Notifications**, enable **Compte à rebours avant de partir** to count down to the latest time to leave work: train departure minus the session’s travel minutes minus a fixed 2-minute buffer. The option defaults to off and remains saved across Stop, departure from work, app restarts and reboot. It can be changed even when no tracking is active and does not start tracking or request permissions.
+
+Scheduled automatic sessions and **Démarrer maintenant** both use it after confirming presence at work. The lock screen leads with a large leave-by countdown beside its train time; AOD keeps the same hierarchy in minutes, and following rows pair train times with left-aligned leave-by minutes. The pill keeps the leave-by minutes even when the first prediction is older than the following trains. Trains whose leave-by time has passed are skipped; if none remain, monitoring continues with an explicit message. Leave-by countdowns are planning estimates from the latest known departure times; old, theoretical or failed updates retain the timers with an explicit refresh warning. Train-departure countdowns outside this mode still require fresh predictions. A confirmed exit restores ordinary train-departure countdowns; returning inside restores leave-by mode. Ordinary manual notification monitoring and the in-app board retain their existing behavior.
 
 ### Google Maps setup
 

@@ -52,7 +52,7 @@ fun SettingsScreen(
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(), contentAlignment = Alignment.TopCenter) {
             if (state.picker != null) {
-                JourneyChoices(state, onSearch, onSelect, { onOpenPicker(state.picker) })
+                JourneyChoices(state, onSearch, onSelect) { onOpenPicker(state.picker) }
             } else {
                 LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), contentPadding = PaddingValues(24.dp)) {
                     item {

@@ -10,7 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.julien_wff.tothehome.domain.Journey
+import com.julien_wff.tothehome.domain.*
 import com.julien_wff.tothehome.notifications.NotificationSettingsState
 import com.julien_wff.tothehome.ui.*
 import com.julien_wff.tothehome.ui.theme.ToTheHomeTheme
@@ -38,7 +38,7 @@ class NotificationSettingsTest {
             }
         }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Suivre les prochains départs"))
-        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Suivre les prochains départs").performClick()
         compose.onNodeWithText("Personnalisée").assertDoesNotExist()
         compose.onNodeWithText("Native · Now Bar").assertDoesNotExist()
         compose.runOnIdle {
@@ -54,6 +54,32 @@ class NotificationSettingsTest {
             screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
         screenshot.recycle()
+    }
+
+    @Test fun leaveBySettingIsEditableWithoutTrackingAndDuringAutomaticSessions() {
+        val state = mutableStateOf(NotificationSettingsState(ready = true))
+        val session = mutableStateOf<WorkSession?>(null)
+        var starts = 0
+        compose.setContent {
+            ToTheHomeTheme { Surface {
+                Column { NotificationSettingsContent(state.value, { starts++ }, {}, {},
+                    activeSession = session.value,
+                    onLeaveByCountdown = { state.value = state.value.copy(leaveByCountdownEnabled = it) }) }
+            } }
+        }
+        compose.onNodeWithText("Compte à rebours avant de partir").performClick()
+        compose.runOnIdle {
+            assertTrue(state.value.leaveByCountdownEnabled)
+            assertFalse(state.value.enabled)
+            assertEquals(0, starts)
+            session.value = WorkSession(
+                WorkLocation(48.9, 2.3), 10,
+                WorkPhase.AtWork, bootCount = 0)
+        }
+        compose.onNodeWithText("Au travail").assertIsDisplayed()
+        compose.onNodeWithText("Suivre les prochains départs").assertDoesNotExist()
+        compose.onNodeWithText("Compte à rebours avant de partir").performClick()
+        compose.runOnIdle { assertFalse(state.value.leaveByCountdownEnabled); assertEquals(0, starts) }
     }
 
     @Test fun promotionAndPermissionRecoveryAreVisibleOnlyWhereRelevant() {

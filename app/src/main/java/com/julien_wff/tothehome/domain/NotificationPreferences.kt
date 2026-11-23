@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 data class NotificationPreferences(
     val enabledBootCount: Int? = null,
+    val leaveByCountdownEnabled: Boolean = false,
 ) {
     fun isEnabled(bootCount: Int): Boolean = enabledBootCount != null && enabledBootCount == bootCount
 }
@@ -11,4 +12,5 @@ data class NotificationPreferences(
 interface NotificationPreferencesRepository {
     val preferences: Flow<NotificationPreferences>
     suspend fun setEnabledBootCount(bootCount: Int?)
+    suspend fun setLeaveByCountdownEnabled(enabled: Boolean)
 }

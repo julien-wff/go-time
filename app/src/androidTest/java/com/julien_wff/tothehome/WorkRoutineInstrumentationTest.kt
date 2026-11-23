@@ -86,7 +86,10 @@ class WorkRoutineInstrumentationTest {
         }
         val notificationPreferences = object : NotificationPreferencesRepository {
             override val preferences = MutableStateFlow(NotificationPreferences())
-            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = NotificationPreferences(bootCount) }
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                preferences.value = preferences.value.copy(leaveByCountdownEnabled = enabled)
+            }
+            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = preferences.value.copy(enabledBootCount = bootCount) }
         }
         val controller = withContext(Dispatchers.Main) {
             WorkRoutineController(context, repository, NotificationController(context, notificationPreferences, scope), scope)
@@ -141,7 +144,10 @@ class WorkRoutineInstrumentationTest {
         }
         val notificationPreferences = object : NotificationPreferencesRepository {
             override val preferences = MutableStateFlow(NotificationPreferences())
-            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = NotificationPreferences(bootCount) }
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                preferences.value = preferences.value.copy(leaveByCountdownEnabled = enabled)
+            }
+            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = preferences.value.copy(enabledBootCount = bootCount) }
         }
         val controller = withContext(Dispatchers.Main) {
             WorkRoutineController(context, repository, NotificationController(context, notificationPreferences, scope), scope)
@@ -170,7 +176,10 @@ class WorkRoutineInstrumentationTest {
         }
         val notificationPreferences = object : NotificationPreferencesRepository {
             override val preferences = MutableStateFlow(NotificationPreferences())
-            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = NotificationPreferences(bootCount) }
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                preferences.value = preferences.value.copy(leaveByCountdownEnabled = enabled)
+            }
+            override suspend fun setEnabledBootCount(bootCount: Int?) { preferences.value = preferences.value.copy(enabledBootCount = bootCount) }
         }
         val controller = withContext(Dispatchers.Main) {
             WorkRoutineController(context, repository, NotificationController(context, notificationPreferences, scope), scope)
@@ -196,11 +205,21 @@ class WorkRoutineInstrumentationTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val preferences = WorkRoutinePreferences(context.journeyDataStore)
         val original = preferences.records.first()
+        val notificationPreferences = NotificationPreferencesStore(context.journeyDataStore)
+        val originalLeaveBy = notificationPreferences.preferences.first().leaveByCountdownEnabled
+        fun postedMatches(travelMinutes: Int?): Boolean {
+            val content = DepartureNotificationContent.from(app.departures.state.value, Instant.now(), travelMinutes)
+            val posted = manager.activeNotifications.singleOrNull {
+                it.id == DepartureNotifications.NOTIFICATION_ID
+            }?.notification ?: return false
+            return content.countdownAt != null && posted.`when` == content.countdownAt.toEpochMilli()
+        }
         waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
         instrumentation.runOnMainSync { app.notifications.stop() }
         waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
         val locations = mockProvider()
         try {
+            notificationPreferences.setLeaveByCountdownEnabled(true)
             val today = Instant.now().atZone(WorkZone).toLocalDate()
             preferences.update { RoutineRecord(WorkRoutine(true, work, checkTime = LocalTime.MAX), handledDate = today) }
             waitFor { app.routine.state.value.record.routine.checkTime == LocalTime.MAX }
@@ -212,15 +231,23 @@ class WorkRoutineInstrumentationTest {
             locations.fix(work.latitude)
             instrumentation.runOnMainSync { app.routine.startNow() }
             waitFor { app.routine.state.value.record.session?.phase == WorkPhase.AtWork }
+            waitFor { postedMatches(10) }
             val sessionId = app.routine.state.value.record.session!!.id
             instrumentation.runOnMainSync { app.routine.startNow() }
             assertEquals(sessionId, app.routine.state.value.record.session!!.id)
             assertFalse(app.notifications.state.value.enabled)
             assertEquals(LocalTime.MAX, app.routine.state.value.record.routine.checkTime)
+            instrumentation.runOnMainSync { app.notifications.stop() }
+            waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
+            instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
+            waitFor { app.notifications.state.value.enabled && postedMatches(null) }
+            assertTrue(app.notifications.state.value.leaveByCountdownEnabled)
+
         } finally {
             instrumentation.runOnMainSync { app.notifications.stop() }
             waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
             preferences.update { original.copy(session = null) }
+            notificationPreferences.setLeaveByCountdownEnabled(originalLeaveBy)
             locations.removeTestProvider(LocationManager.FUSED_PROVIDER)
             shell("appops set ${context.packageName} android:mock_location default")
             scenario.close()
@@ -300,11 +327,21 @@ class WorkRoutineInstrumentationTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val preferences = WorkRoutinePreferences(context.journeyDataStore)
         val original = preferences.records.first()
+        val notificationPreferences = NotificationPreferencesStore(context.journeyDataStore)
+        val originalLeaveBy = notificationPreferences.preferences.first().leaveByCountdownEnabled
+        fun postedOffset(minutes: Int): Boolean {
+            val departure = app.departures.state.value.departures.firstOrNull() ?: return false
+            val posted = manager.activeNotifications.singleOrNull {
+                it.id == DepartureNotifications.NOTIFICATION_ID
+            }?.notification ?: return false
+            return posted.`when` == departure.time.minusSeconds(minutes * 60L).toEpochMilli()
+        }
         waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
         instrumentation.runOnMainSync { app.notifications.stop() }
         waitFor { !app.notifications.state.value.saving && app.routine.state.value.record.session == null }
         val locations = mockProvider()
         try {
+            notificationPreferences.setLeaveByCountdownEnabled(true)
             locations.fix(work.latitude)
             val session = WorkSession(work, 1, bootCount = app.routine.bootCount)
             preferences.update { RoutineRecord(WorkRoutine(true, work, travelMinutes = 1), session) }
@@ -314,11 +351,18 @@ class WorkRoutineInstrumentationTest {
             waitFor { manager.activeNotifications.any { it.id == DepartureNotifications.NOTIFICATION_ID &&
                 it.notification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING) } }
             assertFalse(app.notifications.state.value.enabled)
+            waitFor { postedOffset(3) }
+            instrumentation.runOnMainSync { app.notifications.setLeaveByCountdownEnabled(false) }
+            waitFor { !app.notifications.state.value.saving && postedOffset(0) }
+            instrumentation.runOnMainSync { app.notifications.setLeaveByCountdownEnabled(true) }
+            waitFor { !app.notifications.state.value.saving && postedOffset(3) }
             withTimeout(35_000) {
                 while (app.routine.state.value.record.session?.phase != WorkPhase.Walking) {
                     locations.fix(work.latitude + 0.01); delay(500)
                 }
             }
+            waitFor { postedOffset(0) }
+            assertTrue(app.notifications.state.value.leaveByCountdownEnabled)
             val deadline = app.routine.state.value.record.session!!.deadline!!
             assertTrue(deadline.isAfter(Instant.now()))
             withTimeout(35_000) {
@@ -326,6 +370,7 @@ class WorkRoutineInstrumentationTest {
                     locations.fix(work.latitude); delay(500)
                 }
             }
+            waitFor { postedOffset(3) }
             assertNull(app.routine.state.value.record.session!!.deadline)
             val now = Instant.now()
             val finalWalk = app.routine.state.value.record.session!!.copy(phase = WorkPhase.Walking,
@@ -340,6 +385,7 @@ class WorkRoutineInstrumentationTest {
                 manager.activeNotifications.none { it.id == DepartureNotifications.NOTIFICATION_ID } }
             assertTrue(app.routine.state.value.record.routine.enabled)
             assertNotNull(app.routine.state.value.nextCheck)
+            assertTrue(notificationPreferences.preferences.first().leaveByCountdownEnabled)
         } finally {
             shell("dumpsys deviceidle unforce")
             shell("dumpsys battery reset")
@@ -348,6 +394,7 @@ class WorkRoutineInstrumentationTest {
             instrumentation.runOnMainSync { app.notifications.stop() }
             waitFor { !app.notifications.state.value.saving }
             preferences.update { original.copy(session = null) }
+            notificationPreferences.setLeaveByCountdownEnabled(originalLeaveBy)
             locations.removeTestProvider(LocationManager.FUSED_PROVIDER)
             shell("appops set ${context.packageName} android:mock_location default")
             scenario.close()

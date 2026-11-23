@@ -68,7 +68,9 @@ class DepartureNotificationTest {
         val nextMinute = DepartureNotificationContent.from(state, now.plusSeconds(60))
         assertEquals(6, nextMinute.countdownMinutes)
         assertNotEquals(initial, nextMinute)
-        assertNull(DepartureNotificationContent.from(state, now.plusSeconds(181)).countdownMinutes)
+        val stale = DepartureNotificationContent.from(state, now.plusSeconds(181))
+        assertNull(stale.countdownMinutes)
+        assertEquals(4, stale.pillCountdownMinutes)
     }
 
     @Test fun emptyLoadingAndFailedStatesAreDistinctAndHaveNoCountdown() {
@@ -83,6 +85,75 @@ class DepartureNotificationTest {
         assertNull(cancellations.time)
         assertNull(cancellations.countdownAt)
         assertTrue(cancellations.following.single().contains("Supprimé"))
+    }
+
+    @Test fun leaveByPillKeepsPlanningCountdownWhenFirstPredictionIsOlderThanFollowingTrains() {
+        val state = board(row("next", 1800, recorded = now.minusSeconds(181)), row("following", 2700))
+        val content = DepartureNotificationContent.from(state, now, 11)
+        assertEquals(17, content.countdownMinutes)
+        assertEquals(now.plusSeconds(1020), content.countdownAt)
+        assertNotNull(content.message)
+        assertEquals("Partir dans", content.countdownLabel)
+        assertEquals(listOf("Train de 18:45 · Partir dans 32 min"), content.following)
+        assertNull(DepartureNotificationContent.from(state, now).countdownAt)
+    }
+
+    @Test fun leaveByCountdownSubtractsTravelAndBufferAndPairsFollowingTrains() {
+        val state = board(row("missed", 300), row("cutoff", 720), row("next", 781),
+            row("following", 1500), row("last", 1800))
+        val content = DepartureNotificationContent.from(state, now, leaveByTravelMinutes = 10)
+        assertTrue(content.leaveByCountdown)
+        assertEquals("18:13", content.time)
+        assertEquals(now.plusSeconds(61), content.countdownAt)
+        assertEquals(2, content.countdownMinutes)
+        assertEquals(1, DepartureNotificationContent.from(state, now.plusSeconds(1), 10).countdownMinutes)
+        assertEquals("Train de 18:25 · Partir dans 13 min", content.following.first())
+        assertTrue(content.followingTimes.first().startsWith("Train de 18:25 · Partir dans 13 min"))
+        assertEquals("18:25", DepartureNotificationContent.from(state, now.plusSeconds(61), 10).time)
+        val normal = DepartureNotificationContent.from(state, now)
+        assertFalse(normal.leaveByCountdown)
+        assertEquals("18:05", normal.time)
+        assertEquals(5, normal.countdownMinutes)
+    }
+
+    @Test fun leaveByPlanningCountdownSurvivesUncertainDataWithoutClaimingLiveStatus() {
+        val fresh = row("fresh", 1200)
+        val cases = listOf(
+            fresh.copy(recorded = now.minusSeconds(181)),
+            fresh.copy(recorded = null), fresh.copy(recorded = now.plusSeconds(61)),
+            fresh.copy(validUntil = now.minusSeconds(1)), fresh.copy(predicted = false))
+        cases.forEach { departure ->
+            val content = DepartureNotificationContent.from(board(departure,
+                departure.copy(id = "following", time = now.plusSeconds(1500))), now, 10)
+            assertNotNull(content.time)
+            assertEquals(now.plusSeconds(480), content.countdownAt)
+            assertTrue(content.countdownEstimated)
+            assertEquals("Partir dans", content.countdownLabel)
+            assertEquals(8, content.countdownMinutes)
+            assertEquals("Train de 18:25 · Partir dans 13 min", content.following.single())
+            assertNotNull(content.message)
+        }
+        val cancelled = row("cancelled", 1500, cancelled = true)
+        val failed = DepartureNotificationContent.from(board(fresh, cancelled,
+            row("later", 1800)).copy(error = "offline"), now, 10)
+        assertEquals(now.plusSeconds(480), failed.countdownAt)
+        assertTrue(failed.countdownEstimated)
+        assertTrue(failed.followingTimes.last().contains("Partir dans"))
+        assertTrue(failed.following.first().contains("Supprimé"))
+        val onlyCancelled = DepartureNotificationContent.from(board(cancelled), now, 10)
+        assertNull(onlyCancelled.time)
+        assertFalse(onlyCancelled.following.single().contains("Partir dans"))
+    }
+
+    @Test fun noCatchableTrainKeepsMonitoringWithoutAnOverdueCountdown() {
+        val content = DepartureNotificationContent.from(board(row("missed", 300), row("cutoff", 720)), now, 10)
+        assertEquals("Aucun départ accessible pour le moment", content.message)
+        assertNull(content.time)
+        assertNull(content.countdownAt)
+        assertTrue(content.following.isEmpty())
+        assertEquals("Aucun départ annoncé", DepartureNotificationContent.from(board(), now, 10).message)
+        assertFalse(NotificationPreferences().leaveByCountdownEnabled)
+        assertTrue(NotificationPreferences(42, true).copy(enabledBootCount = null).leaveByCountdownEnabled)
     }
 
     @Test fun enabledSessionIsValidOnlyDuringTheBootThatStartedIt() {

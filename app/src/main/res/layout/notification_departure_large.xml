@@ -16,6 +16,30 @@
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:paddingTop="10dp">
+        <LinearLayout android:id="@+id/notification_leave_heading"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:visibility="gone">
+            <TextView android:id="@+id/notification_leave_label"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/notification_secondary" android:textSize="14sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <Chronometer android:id="@+id/notification_leave_countdown"
+                    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:visibility="gone" android:textColor="@color/notification_lime" android:textSize="32sp"
+                    android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" />
+                <TextView android:id="@+id/notification_leave_minutes"
+                    android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:visibility="gone" android:textColor="@color/notification_ambient_ink" android:textSize="32sp"
+                    android:fontFamily="sans-serif-medium" android:fontFeatureSettings="tnum" />
+                <TextView android:id="@+id/notification_leave_train"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" android:textColor="@color/notification_ink"
+                    android:textSize="18sp" android:fontFeatureSettings="tnum" />
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/notification_train_heading"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
             <TextView android:id="@+id/notification_time"
@@ -33,6 +57,7 @@
                     android:visibility="gone" android:textColor="@color/notification_ambient_ink"
                     android:textSize="18sp" android:fontFamily="sans-serif-medium" />
             </LinearLayout>
+        </LinearLayout>
         </LinearLayout>
         <TextView android:id="@+id/notification_detail"
             android:layout_width="match_parent" android:layout_height="wrap_content"

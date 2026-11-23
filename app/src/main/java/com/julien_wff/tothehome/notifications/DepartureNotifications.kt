@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.text.style.ForegroundColorSpan
 import android.graphics.Typeface
 import android.view.View
 import android.widget.RemoteViews
@@ -64,7 +65,7 @@ class DepartureNotifications(private val context: Context) {
             Intent(context, DepartureNotificationService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_departure_notification)
+            .setSmallIcon(if (content.leaveByCountdown) R.drawable.ic_leave_notification else R.drawable.ic_departure_notification)
             .setContentTitle(content.title)
             .setContentText(content.route)
             .setContentIntent(open)
@@ -78,13 +79,13 @@ class DepartureNotifications(private val context: Context) {
             .setChronometerCountDown(true)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.notification_stop), stop).build())
         content.countdownAt?.let { builder.setWhen(it.toEpochMilli()) }
-        // Samsung's wider unlocked pill uses the title; the small chip uses shortCriticalText.
-        // A minute boundary changes the projection, so both surfaces advance without
-        // duplicating the system header chronometer or updating the notification each second.
-        val heading = if (locked) content.line + " · " + content.direction else content.countdownMinutes?.let { "Dans $it min" }
-            ?: content.time?.let { "Départ à $it" }
-            ?: content.title
-        val text = SpannableStringBuilder(listOfNotNull(content.time, content.platform, content.status)
+        val heading = when {
+            !locked -> content.pillCountdownMinutes?.let { "$it min" } ?: "—"
+            content.leaveByCountdown -> content.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ du travail"
+            else -> content.line + " · " + content.direction
+        }
+        val departureLabel = content.time?.let { if (content.leaveByCountdown) "Train de $it" else it }
+        val text = SpannableStringBuilder(listOfNotNull(departureLabel, content.platform, content.status)
             .joinToString(" · "))
         if (text.isNotEmpty()) {
             text.setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -95,10 +96,15 @@ class DepartureNotifications(private val context: Context) {
         if (content.followingTimes.isNotEmpty()) {
             text.append("\nPuis  ").append(content.followingTimes.joinToString("  ·  "))
         }
+        val compactText = if (content.leaveByCountdown)
+            listOfNotNull(departureLabel, content.platform, content.status).joinToString(" · ")
+            else listOfNotNull(departureLabel, content.platform, content.direction).joinToString(" · ")
         builder.setContentTitle(heading)
-            .setContentText(listOfNotNull(content.time, content.platform, content.direction).joinToString(" · "))
+            .setContentText(compactText)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setShortCriticalText(content.countdownMinutes?.let { "$it min" })
+            // Samsung uses critical text as the locked capsule's subtitle; leave it for train details there.
+            .setShortCriticalText(if (content.leaveByCountdown && locked) null
+                else (if (locked) content.countdownMinutes else content.pillCountdownMinutes)?.let { "$it min" })
             .setShowWhen(false).setUsesChronometer(false)
             // Freshness controls timing claims, not the user's active monitoring session.
             .setRequestPromotedOngoing(true)
@@ -130,16 +136,31 @@ class DepartureNotifications(private val context: Context) {
             setColorStateList(R.id.notification_line, "setBackgroundTintList",
                 ColorStateList.valueOf(if (ambient) Color.TRANSPARENT else background))
             setTextViewText(R.id.notification_route, content.route)
+            val leaveBy = content.leaveByCountdown
+            setViewVisibility(R.id.notification_train_heading, if (leaveBy) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.notification_leave_heading, if (leaveBy && content.time != null) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.notification_leave_label, content.countdownLabel)
+            setTextViewText(R.id.notification_leave_train, content.time?.let { "Train de $it" })
+            val leaveTimer = content.countdownAt?.takeIf { leaveBy }
+            setViewVisibility(R.id.notification_leave_countdown, if (leaveTimer != null && !ambient) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.notification_leave_minutes, if (leaveTimer != null && ambient) View.VISIBLE else View.GONE)
+            setTextViewText(R.id.notification_leave_minutes, content.countdownMinutes?.let { "$it min" })
+            if (leaveTimer != null && !ambient) {
+                setChronometer(R.id.notification_leave_countdown,
+                    SystemClock.elapsedRealtime() + leaveTimer.toEpochMilli() - System.currentTimeMillis(), "%s", true)
+                setChronometerCountDown(R.id.notification_leave_countdown, true)
+            }
             setTextViewText(R.id.notification_time, content.time)
             setViewVisibility(R.id.notification_time, if (content.time == null) View.GONE else View.VISIBLE)
-            val timer = content.countdownAt
+            val timer = content.countdownAt?.takeUnless { leaveBy }
             setViewVisibility(R.id.notification_countdown, if (timer != null && !ambient) View.VISIBLE else View.GONE)
             setViewVisibility(R.id.notification_countdown_minutes,
-                if (content.countdownMinutes != null && ambient) View.VISIBLE else View.GONE)
+                if (!leaveBy && content.countdownMinutes != null && ambient) View.VISIBLE else View.GONE)
             setTextViewText(R.id.notification_countdown_minutes, content.countdownMinutes?.let { "$it min" })
             if (timer != null && !ambient) {
                 setChronometer(R.id.notification_countdown,
-                    SystemClock.elapsedRealtime() + timer.toEpochMilli() - System.currentTimeMillis(), "Dans %s", true)
+                    SystemClock.elapsedRealtime() + timer.toEpochMilli() - System.currentTimeMillis(),
+                    "Dans %s", true)
                 setChronometerCountDown(R.id.notification_countdown, true)
             }
             val detail = listOfNotNull(content.platform, content.status).joinToString(" · ")
@@ -150,16 +171,26 @@ class DepartureNotifications(private val context: Context) {
             val rowIds = listOf(R.id.notification_following_1, R.id.notification_following_2, R.id.notification_following_3)
             rowIds.forEachIndexed { index, id ->
                 val row = content.following.getOrNull(index)
-                setTextViewText(id, row)
+                val text = if (leaveBy && !ambient && row != null) {
+                    SpannableStringBuilder(row).apply {
+                        val countdownStart = row.indexOf("Partir dans")
+                        if (countdownStart >= 0) setSpan(
+                            ForegroundColorSpan(context.getColor(R.color.notification_lime)),
+                            countdownStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                } else row
+                setTextViewText(id, text)
                 setViewVisibility(id, if (row == null) View.GONE else View.VISIBLE)
             }
             setViewVisibility(R.id.notification_following, if (content.following.isEmpty()) View.GONE else View.VISIBLE)
             val ink = context.getColor(if (ambient) R.color.notification_ambient_ink else R.color.notification_ink)
             val secondary = context.getColor(if (ambient) R.color.notification_ambient_secondary else R.color.notification_secondary)
-            listOf(R.id.notification_time, R.id.notification_countdown_minutes, R.id.notification_stop).forEach {
+            listOf(R.id.notification_time, R.id.notification_countdown_minutes, R.id.notification_stop,
+                R.id.notification_leave_minutes, R.id.notification_leave_train).forEach {
                 setTextColor(it, ink)
             }
-            (rowIds + listOf(R.id.notification_route, R.id.notification_detail, R.id.notification_message)).forEach {
+            (rowIds + listOf(R.id.notification_route, R.id.notification_detail, R.id.notification_message,
+                R.id.notification_leave_label)).forEach {
                 setTextColor(it, secondary)
             }
             // Samsung owns the card's material and corners, including its AOD surface.

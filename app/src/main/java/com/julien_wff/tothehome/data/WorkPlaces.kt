@@ -23,7 +23,7 @@ class WorkPlaces(private val context: Context) {
     suspend fun location(id: String, radius: Int, token: AutocompleteSessionToken? = null): WorkLocation = withTimeout(20_000) {
         check(initialize()) { "La recherche de lieux est indisponible dans cette version." }
         val request = FetchPlaceRequest.builder(id, listOf(Place.Field.ID, Place.Field.LOCATION))
-            .apply { if (token != null) setSessionToken(token) }.build()
+            .apply { if (token != null) sessionToken = token }.build()
         suspendCancellableCoroutine { continuation ->
             Places.createClient(context).fetchPlace(request)
                 .addOnSuccessListener { result ->

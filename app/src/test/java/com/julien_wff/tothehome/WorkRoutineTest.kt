@@ -75,4 +75,12 @@ class WorkRoutineTest {
         assertEquals(now.plusSeconds(60), nextNotificationChange(board, now.plusSeconds(10)))
         assertEquals(now.plusMillis(1), nextNotificationChange(board.copy(departures = listOf(row.copy(validUntil = now))), now))
     }
+
+    @Test fun leaveByUpdateWakesAtMinuteAndCutoffBoundaries() {
+        val row = Departure("one", now.plusSeconds(790), null, now, now.plusSeconds(300), "", "", "", "onTime", true, 0, false)
+        val board = DepartureBoardState(listOf(row), updatedAt = now)
+        assertEquals(now.plusSeconds(10), nextNotificationChange(board, now, 10))
+        assertEquals(now.plusSeconds(70), nextNotificationChange(board, now.plusSeconds(10), 10))
+        assertEquals(now.plusMillis(1), nextNotificationChange(board.copy(departures = listOf(row.copy(validUntil = now))), now, 10))
+    }
 }

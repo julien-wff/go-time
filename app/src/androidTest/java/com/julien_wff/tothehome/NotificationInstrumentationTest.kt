@@ -69,10 +69,9 @@ class NotificationInstrumentationTest {
         val nativeText = native.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)!!
         assertTrue(nativeText.contains("Puis"))
         assertNull(native.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
-        assertEquals("Dans 7 min",
-            native.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("7 min", native.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         val nextMinute = renderer.build(DepartureNotificationContent.from(state, now.plusSeconds(60)), locked = false)
-        assertEquals("Dans 6 min", nextMinute.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("6 min", nextMinute.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("6 min", nextMinute.shortCriticalText)
         val locked = renderer.build(content, locked = true)
         assertEquals(content.line + " · " + content.direction,
@@ -85,8 +84,8 @@ class NotificationInstrumentationTest {
         assertFalse(stale.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertTrue("An active monitoring session must remain promotable when data expires",
             stale.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        assertNull(stale.shortCriticalText)
-        assertEquals("Départ à " + content.time, stale.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("4 min", stale.shortCriticalText)
+        assertEquals("4 min", stale.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     }
 
     @Test fun samsungExpandedViewKeepsNativePromotionAndProvidesCountdownAndActions() {
@@ -191,7 +190,7 @@ class NotificationInstrumentationTest {
                 }
                 if (index == 1 || index == 2) {
                     assertNotNull(content.message)
-                    assertNull(notification.shortCriticalText)
+                    assertEquals(content.pillCountdownMinutes?.let { "$it min" }, notification.shortCriticalText)
                     assertEquals(View.VISIBLE, view.findViewById<View>(R.id.notification_message).visibility)
                 }
             }
@@ -206,6 +205,8 @@ class NotificationInstrumentationTest {
         val pid = android.os.Process.myPid()
         fun posted() = manager.activeNotifications.singleOrNull { it.id == DepartureNotifications.NOTIFICATION_ID }?.notification
         suspend fun response(label: String, stale: Boolean = false, failed: Boolean = false) {
+            // Leave room for Android's per-package enqueue limit after rapid stop/start updates.
+            delay(1_100)
             app.predictionAgeSeconds = if (stale) 181 else 0
             app.failDepartures = failed
             val journey = original.copy(stop = original.stop.copy(name = "Fixture $label"))
@@ -218,7 +219,7 @@ class NotificationInstrumentationTest {
             waitFor { posted()?.shortCriticalText != null }
             for ((index, failed) in listOf(false, true, false).withIndex()) {
                 response("response $index", stale = !failed, failed = failed)
-                waitFor { posted()?.shortCriticalText == null && posted()?.extras
+                waitFor { (if (failed) posted()?.shortCriticalText == null else posted()?.shortCriticalText != null) && posted()?.extras
                     ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.contains("automatique") == true }
                 assertTrue(posted()!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
                 assertTrue(posted()!!.hasPromotableCharacteristics())
@@ -228,7 +229,8 @@ class NotificationInstrumentationTest {
                 waitFor { !app.notifications.state.value.saving && posted() != null }
                 assertTrue(posted()!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
                 response("recovery $index")
-                waitFor { posted()?.shortCriticalText != null }
+                waitFor { posted()?.shortCriticalText != null && posted()?.extras
+                    ?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.contains("automatique") == false }
                 assertEquals(1, manager.activeNotifications.count { it.id == DepartureNotifications.NOTIFICATION_ID })
             }
             assertEquals(pid, android.os.Process.myPid())
@@ -239,6 +241,49 @@ class NotificationInstrumentationTest {
             app.journeys.save(original)
             scenario.close()
             waitFor { !app.notifications.state.value.saving && posted() == null }
+        }
+    }
+
+    @Test fun repeatedUnlocksRefreshTheBackgroundNotificationImmediately() = runBlocking {
+        org.junit.Assume.assumeTrue(android.os.Build.FINGERPRINT.contains("generic") ||
+            android.os.Build.MODEL.contains("sdk"))
+        fun shell(command: String) {
+            instrumentation.uiAutomation.executeShellCommand(command).use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText() }
+            }
+        }
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+        fun title() = manager.activeNotifications.singleOrNull {
+            it.id == DepartureNotifications.NOTIFICATION_ID
+        }?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        suspend fun promptly(label: String, condition: () -> Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + 2_000
+            while (!condition() && SystemClock.elapsedRealtime() < deadline) delay(50)
+            assertTrue("$label: locked=${keyguard.isKeyguardLocked}, title=${title()}", condition())
+        }
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        shell("input keyevent 224")
+        shell("wm dismiss-keyguard")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitFor { app.notifications.state.value.ready && app.departures.state.value.updatedAt != null }
+            instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
+            waitFor { title()?.matches(Regex("[0-9]+ min")) == true }
+            shell("input keyevent 3")
+            repeat(5) { cycle ->
+                delay(1_100)
+                shell("input keyevent 223")
+                delay(500)
+                shell("input keyevent 224")
+                promptly("lock $cycle") { keyguard.isKeyguardLocked && title()?.matches(Regex("[0-9]+ min")) == false }
+                shell("wm dismiss-keyguard")
+                promptly("unlock $cycle") { !keyguard.isKeyguardLocked && title()?.matches(Regex("[0-9]+ min")) == true }
+            }
+        } finally {
+            instrumentation.runOnMainSync { app.notifications.stop() }
+            shell("input keyevent 224")
+            shell("wm dismiss-keyguard")
+            scenario.close()
         }
     }
 
@@ -254,9 +299,12 @@ class NotificationInstrumentationTest {
         val releaseEnable = CompletableDeferred<Unit>()
         val preferences = object : NotificationPreferencesRepository {
             override val preferences = values
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                values.value = values.value.copy(leaveByCountdownEnabled = enabled)
+            }
             override suspend fun setEnabledBootCount(bootCount: Int?) {
                 if (bootCount != null) { enableStarted.complete(Unit); releaseEnable.await() }
-                values.value = NotificationPreferences(enabledBootCount = bootCount)
+                values.value = values.value.copy(enabledBootCount = bootCount)
             }
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -290,8 +338,11 @@ class NotificationInstrumentationTest {
         val values = MutableStateFlow(NotificationPreferences())
         val preferences = object : NotificationPreferencesRepository {
             override val preferences = values
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                values.value = values.value.copy(leaveByCountdownEnabled = enabled)
+            }
             override suspend fun setEnabledBootCount(bootCount: Int?) {
-                values.value = NotificationPreferences(enabledBootCount = bootCount)
+                values.value = values.value.copy(enabledBootCount = bootCount)
             }
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -318,13 +369,14 @@ class NotificationInstrumentationTest {
         renderer.createChannel()
         val now = Instant.now()
         val board = fixture(now)
+        val travelMinutes = if (InstrumentationRegistry.getArguments().getString("leaveBy") == "true") 1 else null
         val stages = listOf(board,
             board.copy(departures = board.departures.map { it.copy(recorded = now.minusSeconds(181)) }),
             board.copy(error = "Synthetic offline response"), board.copy(departures = emptyList()), board)
         val id = 9199
         try {
             stages.forEachIndexed { index, state ->
-                val content = DepartureNotificationContent.from(state, Instant.now()).copy(
+                val content = DepartureNotificationContent.from(state, Instant.now(), travelMinutes).copy(
                     station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
                 val ambient = !context.getSystemService(android.os.PowerManager::class.java).isInteractive
                 manager.notify(id, renderer.build(content, ambient))
@@ -337,12 +389,17 @@ class NotificationInstrumentationTest {
             // Hold the real SystemUI card for the external read-only check and visual review.
             val hold = InstrumentationRegistry.getArguments().getString("holdMs")?.toLong() ?: 0L
             val until = SystemClock.elapsedRealtime() + hold.coerceIn(0, 180000)
+            var last: Pair<DepartureNotificationContent, Boolean>? = null
             while (SystemClock.elapsedRealtime() < until) {
                 SystemClock.sleep(1000)
-                val content = DepartureNotificationContent.from(board, Instant.now()).copy(
+                val content = DepartureNotificationContent.from(board, Instant.now(), travelMinutes).copy(
                     station = "Test Now Bar · Asnières-sur-Seine", direction = "Ermont - Eaubonne")
-                manager.notify(id, renderer.build(content,
-                    !context.getSystemService(android.os.PowerManager::class.java).isInteractive))
+                val ambient = !context.getSystemService(android.os.PowerManager::class.java).isInteractive
+                val presentation = content to ambient
+                if (presentation != last) {
+                    manager.notify(id, renderer.build(content, ambient))
+                    last = presentation
+                }
             }
         } finally {
             manager.cancel(id)
@@ -360,6 +417,7 @@ class NotificationInstrumentationTest {
             JourneyPreferences(dataStore).save(journey)
             dataStore.edit { it[stringPreferencesKey("notification_style")] = "Custom" }
             store.setEnabledBootCount(7)
+            store.setLeaveByCountdownEnabled(true)
             scope.cancel()
             scope.coroutineContext.job.join()
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -369,8 +427,10 @@ class NotificationInstrumentationTest {
             assertEquals(journey, JourneyPreferences(reopenedDataStore).journey.first())
             assertTrue(saved.isEnabled(7))
             assertFalse(saved.isEnabled(8))
+            assertTrue(saved.leaveByCountdownEnabled)
             reopened.setEnabledBootCount(null)
             assertFalse(reopened.preferences.first().isEnabled(7))
+            assertTrue(reopened.preferences.first().leaveByCountdownEnabled)
             assertEquals(journey, JourneyPreferences(reopenedDataStore).journey.first())
         } finally {
             scope.cancel()
@@ -430,6 +490,9 @@ class NotificationInstrumentationTest {
         val values = MutableStateFlow(NotificationPreferences())
         val preferences = object : NotificationPreferencesRepository {
             override val preferences = values
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                values.value = values.value.copy(leaveByCountdownEnabled = enabled)
+            }
             override suspend fun setEnabledBootCount(bootCount: Int?) {
                 values.value = values.value.copy(enabledBootCount = bootCount)
             }
@@ -448,6 +511,118 @@ class NotificationInstrumentationTest {
             assertEquals(0, starts)
         } finally {
             scope.cancel()
+        }
+    }
+
+    @Test fun leaveBySettingDoesNotStartMonitoringAndFailedSaveCanBeRetried() {
+        var starts = 0
+        var failSave = true
+        val fakeContext = object : ContextWrapper(context) {
+            override fun checkSelfPermission(permission: String) = PackageManager.PERMISSION_DENIED
+            override fun startForegroundService(service: Intent): ComponentName? { starts++; return null }
+            override fun stopService(service: Intent) = true
+        }
+        val values = MutableStateFlow(NotificationPreferences())
+        val preferences = object : NotificationPreferencesRepository {
+            override val preferences = values
+            override suspend fun setEnabledBootCount(bootCount: Int?) {
+                values.value = values.value.copy(enabledBootCount = bootCount)
+            }
+            override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {
+                if (failSave) throw java.io.IOException("Synthetic save failure")
+                values.value = values.value.copy(leaveByCountdownEnabled = enabled)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = NotificationController(fakeContext, preferences, scope)
+        try {
+            waitFor { controller.state.value.ready }
+            instrumentation.runOnMainSync { controller.setLeaveByCountdownEnabled(true) }
+            waitFor { !controller.state.value.saving }
+            assertNotNull(controller.state.value.error)
+            assertFalse(controller.state.value.leaveByCountdownEnabled)
+            failSave = false
+            instrumentation.runOnMainSync { controller.setLeaveByCountdownEnabled(true) }
+            waitFor { !controller.state.value.saving && controller.state.value.leaveByCountdownEnabled }
+            assertNull(controller.state.value.error)
+            assertFalse(controller.state.value.enabled)
+            assertEquals(0, starts)
+            instrumentation.runOnMainSync { controller.stop() }
+            waitFor { !controller.state.value.saving }
+            assertTrue(values.value.leaveByCountdownEnabled)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun leaveByRenderingPairsTrainTimesAndCountdownsOnNativeAndAmbientViews() {
+        val renderer = DepartureNotifications(context)
+        renderer.createChannel()
+        val now = Instant.now()
+        val board = fixture(now)
+        val content = DepartureNotificationContent.from(board, now, 1)
+        for (locked in listOf(false, true)) {
+            val notification = renderer.build(content, locked = locked)
+            assertEquals(if (locked) "Partir dans 4 min" else "4 min",
+                notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+            assertEquals(if (locked) null else "4 min", notification.shortCriticalText)
+            assertFalse(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+            assertEquals("Train de ${content.time} · Voie 5 · À l'heure",
+                notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertEquals(R.drawable.ic_leave_notification, notification.smallIcon.resId)
+        }
+        assertEquals(R.drawable.ic_departure_notification, renderer.build(
+            DepartureNotificationContent.from(board, now)).smallIcon.resId)
+        for (ambient in listOf(false, true)) {
+            val built = renderer.build(content, ambient, locked = true)
+            renderer.addSamsungNowBarView(built, content, ambient)
+            val view = built.extras.getParcelable(
+                DepartureNotifications.SAMSUNG_EXPANDED_VIEW, RemoteViews::class.java)!!.apply(context, null)
+            for (state in listOf(board, board.copy(departures = board.departures.map {
+                it.copy(recorded = now.minusSeconds(181)) }), board.copy(error = "offline"),
+                board.copy(departures = emptyList()), board)) {
+                val updated = DepartureNotificationContent.from(state, now, 1)
+                val notification = renderer.build(updated, ambient, locked = true)
+                assertNull(notification.shortCriticalText)
+                assertEquals(updated.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ du travail",
+                    notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+                renderer.addSamsungNowBarView(notification, updated, ambient)
+                notification.extras.getParcelable(DepartureNotifications.SAMSUNG_EXPANDED_VIEW,
+                    RemoteViews::class.java)!!.reapply(context, view)
+                assertEquals(if (updated.time == null) View.GONE else View.VISIBLE,
+                    view.findViewById<View>(R.id.notification_leave_heading).visibility)
+                assertEquals(View.GONE, view.findViewById<View>(R.id.notification_train_heading).visibility)
+                assertEquals("Partir dans", view.findViewById<TextView>(R.id.notification_leave_label).text.toString())
+                if (updated.time != null) {
+                    assertEquals("Train de ${updated.time}", view.findViewById<TextView>(R.id.notification_leave_train).text.toString())
+                    assertEquals(updated.following.first(), view.findViewById<TextView>(R.id.notification_following_1).text.toString())
+                    assertTrue(updated.following.first().startsWith("Train de "))
+                    assertTrue(updated.following.first().endsWith("Partir dans 11 min"))
+                    val followingText = view.findViewById<TextView>(R.id.notification_following_1)
+                    assertEquals(context.getColor(if (ambient) R.color.notification_ambient_secondary else R.color.notification_secondary),
+                        followingText.currentTextColor)
+                    val styled = followingText.text as? android.text.Spanned
+                    val accents = styled?.getSpans(0, styled.length, android.text.style.ForegroundColorSpan::class.java).orEmpty()
+                    assertEquals(if (ambient) 0 else 1, accents.size)
+                    if (!ambient) {
+                        assertEquals(context.getColor(R.color.notification_lime), accents.single().foregroundColor)
+                        assertEquals(followingText.text.toString().indexOf("Partir dans"), styled!!.getSpanStart(accents.single()))
+                        assertEquals(styled.length, styled.getSpanEnd(accents.single()))
+                    }
+                    if (ambient) assertEquals("4 min", view.findViewById<TextView>(R.id.notification_leave_minutes).text.toString())
+                    else assertEquals("%s", view.findViewById<Chronometer>(R.id.notification_leave_countdown).format)
+                }
+            }
+            val normal = DepartureNotificationContent.from(board, now)
+            val normalNotification = renderer.build(normal, ambient)
+            renderer.addSamsungNowBarView(normalNotification, normal, ambient)
+            normalNotification.extras.getParcelable(DepartureNotifications.SAMSUNG_EXPANDED_VIEW,
+                RemoteViews::class.java)!!.reapply(context, view)
+            assertEquals(View.GONE, view.findViewById<View>(R.id.notification_leave_heading).visibility)
+            assertEquals(View.VISIBLE, view.findViewById<View>(R.id.notification_train_heading).visibility)
+            assertEquals(normal.following.first(), view.findViewById<TextView>(R.id.notification_following_1).text.toString())
+            built.extras.getParcelable(DepartureNotifications.SAMSUNG_EXPANDED_VIEW,
+                RemoteViews::class.java)!!.reapply(context, view)
+            assertEquals(View.VISIBLE, view.findViewById<View>(R.id.notification_leave_heading).visibility)
+            assertEquals(View.GONE, view.findViewById<View>(R.id.notification_train_heading).visibility)
         }
     }
 

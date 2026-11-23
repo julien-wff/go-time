@@ -2,7 +2,6 @@ package com.julien_wff.tothehome.data
 
 import com.julien_wff.tothehome.domain.DepartureBoardState
 import com.julien_wff.tothehome.domain.DeparturesRepository
-import com.julien_wff.tothehome.domain.Journey
 import com.julien_wff.tothehome.domain.JourneyRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

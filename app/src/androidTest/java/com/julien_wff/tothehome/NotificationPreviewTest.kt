@@ -51,7 +51,13 @@ class NotificationPreviewTest {
         val stale = DepartureNotificationContent.from(board.copy(error = "offline"), now)
         val samsungStale = renderer.build(stale).also { renderer.addSamsungNowBarView(it, stale) }
         val ambientStale = renderer.build(stale, true).also { renderer.addSamsungNowBarView(it, stale, true) }
+        val leaveBy = DepartureNotificationContent.from(board, now, 1)
+        val samsungLeaveBy = renderer.build(leaveBy).also { renderer.addSamsungNowBarView(it, leaveBy) }
+        val ambientLeaveBy = renderer.build(leaveBy, true).also { renderer.addSamsungNowBarView(it, leaveBy, true) }
         val cases = listOf(
+            Triple("samsung-leave-by-template", "Partir du travail", samsungLeaveBy),
+            Triple("samsung-leave-by-ambient-template", "AOD · Partir du travail", ambientLeaveBy),
+            Triple("native-leave-by-template", "Notification · Partir du travail", renderer.build(leaveBy)),
             Triple("samsung-expanded-template", "Now Bar · vue développée", samsung),
             Triple("samsung-long-template", "Now Bar · trajet long", samsungLong),
             Triple("samsung-ambient-template", "AOD · tous les départs", ambient),

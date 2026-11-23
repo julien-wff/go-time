@@ -47,6 +47,8 @@ class DepartureNotificationService : Service() {
         super.onCreate()
         renderer.createChannel()
         ambient.value = !getSystemService(PowerManager::class.java).isInteractive
+        // USER_PRESENT can come from SystemUI; NOT_EXPORTED silently drops it.
+        // This filter contains only protected system broadcasts.
         registerReceiver(presentationChanges, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -54,7 +56,7 @@ class DepartureNotificationService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
-        }, RECEIVER_NOT_EXPORTED)
+        }, RECEIVER_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -192,9 +194,14 @@ class DepartureNotificationService : Service() {
     private fun startDepartureUpdates() {
         if (monitoring?.isActive == true) return
         monitoring = scope.launch {
-            combine(app.departures.state, app.notifications.state, ambient, presentationRevision) { board, settings, ambient, _ ->
-                Triple(board, settings, ambient)
-            }.collectLatest { (board, settings, ambient) ->
+            combine(app.departures.state, app.notifications.state, app.routine.state, ambient, presentationRevision) {
+                board, settings, routine, ambient, _ ->
+                val travelMinutes = routine.record.session?.takeIf {
+                    settings.leaveByCountdownEnabled && it.phase == WorkPhase.AtWork
+                }?.travelMinutes
+                Pair(Triple(board, settings, ambient), travelMinutes)
+            }.collectLatest { (presentationState, travelMinutes) ->
+                val (board, settings, ambient) = presentationState
                 while (currentCoroutineContext().isActive) {
                     val automatic = app.routine.state.value.record.session != null
                     if ((!settings.enabled && !automatic) || !app.notifications.canNotify()) {
@@ -206,7 +213,7 @@ class DepartureNotificationService : Service() {
                         SystemClock.elapsedRealtime(), app.routine.bootCount)
                     if (remaining != null && remaining <= 0) { app.notifications.stop(); return@collectLatest }
                     app.departures.refresh()
-                    var content = DepartureNotificationContent.from(board, now)
+                    var content = DepartureNotificationContent.from(board, now, travelMinutes)
                     if (automatic && lastLocationElapsed != 0L && SystemClock.elapsedRealtime() - lastLocationElapsed > 120_000) {
                         content = content.copy(message = listOfNotNull(content.message,
                             "Position indisponible · Vérification de la sortie en attente").joinToString("\n"))
@@ -220,7 +227,7 @@ class DepartureNotificationService : Service() {
                             lastPresentation = presentation
                         } catch (_: SecurityException) { app.notifications.stop(); return@collectLatest }
                     }
-                    val next = nextNotificationChange(board, now)
+                    val next = nextNotificationChange(board, now, travelMinutes)
                     awaitNotificationChange(minOf((next.toEpochMilli() - now.toEpochMilli()).coerceAtLeast(1),
                         remaining ?: Long.MAX_VALUE), ambient)
                 }
@@ -257,16 +264,19 @@ internal suspend fun Context.awaitNotificationChange(waitMillis: Long, ambient: 
     }
 }
 
-internal fun nextNotificationChange(board: DepartureBoardState, now: Instant): Instant {
+internal fun nextNotificationChange(board: DepartureBoardState, now: Instant,
+    leaveByTravelMinutes: Int? = null): Instant {
     val candidates = mutableListOf(now.plusSeconds(60))
     board.nextRefreshAt?.let(candidates::add)
     for (row in board.departures) {
         candidates += row.time
+        val countdownTime = notificationCountdownTime(row.time, leaveByTravelMinutes)
+        candidates += countdownTime
         row.recorded?.let { candidates += it.plusSeconds(181); candidates += it.minusSeconds(60) }
         row.validUntil?.let { candidates += it.plusMillis(1) }
-        if (row.time.isAfter(now)) {
-            val minutes = kotlin.math.ceil((row.time.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toLong()
-            candidates += row.time.minusSeconds((minutes - 1) * 60)
+        if (countdownTime.isAfter(now)) {
+            val minutes = kotlin.math.ceil((countdownTime.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toLong()
+            candidates += countdownTime.minusSeconds((minutes - 1) * 60)
         }
     }
     return candidates.filter { it.isAfter(now) }.minOrNull()!!
