@@ -16,7 +16,11 @@ val mapsKey = (System.getenv("GOOGLE_MAPS_API_KEY") ?: localEnv.getProperty("GOO
 
 android {
     namespace = "com.julien_wff.tothehome"
-    compileSdk { version = release(37) }
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig {
         applicationId = "com.julien_wff.tothehome"
         minSdk = 37
@@ -59,7 +63,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.google.maps)
-    // Places 6.x requires Kotlin 2.4; 5.3 supports this project's compiler and native autocomplete.
     implementation(libs.google.places)
     implementation(libs.google.material)
     testImplementation(libs.junit)

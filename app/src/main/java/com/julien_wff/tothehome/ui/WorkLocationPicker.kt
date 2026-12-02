@@ -145,13 +145,14 @@ fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?
 @Composable
 internal fun WorkRadiusPicker(radius: Int, enabled: Boolean = true, onRadius: (Int) -> Unit) {
     val index = WorkRadii.indices.minBy { abs(WorkRadii[it] - radius) }
+    val sliderState = rememberSliderState(index.toFloat(), WorkRadii.size - 2, 0f..WorkRadii.lastIndex.toFloat())
+    sliderState.value = index.toFloat()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Zone de travail", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text("$radius m", style = MaterialTheme.typography.titleMedium)
         }
-        Slider(index.toFloat(), { onRadius(WorkRadii[it.roundToInt()]) },
-            valueRange = 0f..WorkRadii.lastIndex.toFloat(), steps = WorkRadii.size - 2, enabled = enabled,
+        Slider(sliderState, { onRadius(WorkRadii[it.roundToInt()]) }, enabled = enabled,
             modifier = Modifier.semantics {
                 contentDescription = "Rayon de la zone de travail"
                 stateDescription = "$radius mètres"
