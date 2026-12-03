@@ -1,4 +1,20 @@
-﻿<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#D6ECA2" android:pathData="M42,28 L66,28 Q73,28 73,36 L73,67 Q73,74 66,74 L42,74 Q35,74 35,67 L35,36 Q35,28 42,28 Z M42,38 L42,51 L66,51 L66,38 Z M44,60 A3,3 0,1 0,44,66 A3,3 0,1 0,44,60 M64,60 A3,3 0,1 0,64,66 A3,3 0,1 0,64,60" android:fillType="evenOdd" />
-    <path android:strokeColor="#D6ECA2" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M44,74 L38,82 M64,74 L70,82 M42,79 L66,79" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <!-- The gap in the door stripe exposes the adaptive background. -->
+    <clip-path android:pathData="M21.6,27 L87.6,16 L87.6,57.4 L21.6,68.4 Z M21.6,70.8 L87.6,59.8 L87.6,82 L21.6,93 Z" />
+    <path android:fillColor="#193E30" android:pathData="M27,45.3 C27,39.998 31.298,34.984 36.6,34.1 L51.6,31.6 L51.6,77.2 L35.4,79.9 C30.761,80.673 27,77.539 27,72.9 Z M56.4,30.8 L71.4,28.3 C76.702,27.416 81,30.998 81,36.3 L81,63.9 C81,68.539 77.239,72.927 72.6,73.7 L56.4,76.4 Z" />
+    <group>
+        <clip-path android:pathData="M31.2,44.6 C31.2,41.618 33.618,38.797 36.6,38.3 L47.4,36.5 L47.4,59.9 L34.8,62 C32.812,62.331 31.2,60.988 31.2,59 Z M60.6,34.3 L71.4,32.5 C74.382,32.003 76.8,34.018 76.8,37 L76.8,51.4 C76.8,53.388 75.188,55.269 73.2,55.6 L60.6,57.7 Z" />
+        <path android:pathData="M31.2,44.6 C31.2,41.618 33.618,38.797 36.6,38.3 L47.4,36.5 L47.4,59.9 L34.8,62 C32.812,62.331 31.2,60.988 31.2,59 Z M60.6,34.3 L71.4,32.5 C74.382,32.003 76.8,34.018 76.8,37 L76.8,51.4 C76.8,53.388 75.188,55.269 73.2,55.6 L60.6,57.7 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="31.2" android:startY="62.6"
+                    android:endX="45.68" android:endY="20.82"
+                    android:startColor="#39594A" android:endColor="#70967B" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#F3F5F1" android:pathData="M61.8,34.1 L69,32.9 L42.6,60.7 L35.4,61.9 Z" />
+        <path android:fillColor="#C0D9B6" android:pathData="M71.4,32.5 L73.8,32.1 L47.4,59.9 L45,60.3 Z" />
+    </group>
 </vector>
