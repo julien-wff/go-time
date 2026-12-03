@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 serial = sys.argv[1]
-package = "com.julien_wff.tothehome"
+package = "com.julien_wff.gotime"
 notification_id = sys.argv[2] if len(sys.argv) > 2 else "1001"
 
 

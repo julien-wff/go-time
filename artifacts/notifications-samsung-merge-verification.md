@@ -26,9 +26,9 @@ Device: SM-S948B, Android 17/API 37, One UI property 90000. The existing `enable
 
 Actual captures outside the repository:
 
-- `C:/Users/Julien/AppData/Local/Temp/tothehome-samsung-merge/hybrid-collapsed.png`: clean native capsule with a single title/countdown; no doubled text.
-- `C:/Users/Julien/AppData/Local/Temp/tothehome-samsung-merge/hybrid-expanded.png`: full custom card with route, departure, ticking countdown, platform/status, three following departures and Stop.
-- `C:/Users/Julien/AppData/Local/Temp/tothehome-samsung-merge/hybrid-shade.png`: native notification-center card with departure details and Stop.
+- `hybrid-collapsed.png`: clean native capsule with a single title/countdown; no doubled text.
+- `hybrid-expanded.png`: full custom card with route, departure, ticking countdown, platform/status, three following departures and Stop.
+- `hybrid-shade.png`: native notification-center card with departure details and Stop.
 
 These use explicitly identified synthetic test content. The probe cancels notification 9199 in finally; the final notification-manager check confirms no active app notification remains (9199 appears only in the system archive). Saved monitoring was off and remains off; the saved journey/settings were preserved.
 

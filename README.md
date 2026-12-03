@@ -1,4 +1,4 @@
-﻿# To the Home — Android
+﻿# Go Time — Android
 
 A Kotlin and Jetpack Compose app showing the next five departures for saved Île-de-France trips.
 
@@ -73,7 +73,7 @@ Scheduled automatic sessions and **Démarrer maintenant** both use it after conf
 ### Google Maps setup
 
 1. In your billing-enabled Google Cloud project, enable **Maps SDK for Android** and **Places API (New)**.
-2. Create an Android-restricted key for package `com.julien_wff.tothehome` and the signing certificate used by the installed APK. Get certificate SHA-1 values with `./gradlew :app:signingReport`. Restrict API access to the two enabled services.
+2. Create an Android-restricted key for package `com.julien_wff.gotime` and the signing certificate used by the installed APK. Get certificate SHA-1 values with `./gradlew :app:signingReport`. Restrict API access to the two enabled services.
 3. Add `GOOGLE_MAPS_API_KEY=your-key` to the ignored root `.env`, or set that environment variable, then rebuild. No cloud configuration is changed by the app.
 
 The app still builds and supports the board/manual monitoring without this key; location picking shows a configuration-unavailable state. Search uses a native separate Places screen and a session token, then requests only place ID and coordinates (Essentials fields). Maps and Places are used for setup, not regular presence checks. Google-derived coordinates are refreshed after 29 days; expired coordinates are removed on access while their place ID is retained for retry. User-dropped map pins need no Places refresh. Search failures never erase an existing valid location.
@@ -94,7 +94,7 @@ One Gradle module, with small boundaries rather than speculative feature modules
 | `notifications` | Foreground monitoring service, native notification with a Samsung expanded Now Bar view, and notification lifecycle |
 | `ui/theme` | Shared light/dark Material colors and typography |
 
-`ToTheHomeApplication` owns the shared departure coordinator, preferences, notification controller and work-routine controller; `MainActivity` connects retained ViewModels to them. Pure Kotlin routine models handle weekdays, presence uncertainty, exit confirmation and deadlines. DataStore, Android location, exact alarms and Places remain at the Android/data boundary. The departure state carries its journey so the header and data always refer to the same selection. Saved IDs and labels allow startup without a catalogue lookup.
+`GoTimeApplication` owns the shared departure coordinator, preferences, notification controller and work-routine controller; `MainActivity` connects retained ViewModels to them. Pure Kotlin routine models handle weekdays, presence uncertainty, exit confirmation and deadlines. DataStore, Android location, exact alarms and Places remain at the Android/data boundary. The departure state carries its journey so the header and data always refer to the same selection. Saved IDs and labels allow startup without a catalogue lookup.
 
 ## Verification
 
@@ -102,7 +102,7 @@ One Gradle module, with small boundaries rather than speculative feature modules
 
 Instrumentation uses a fixture application for activity/service tests; it never calls PRIM. Notification checks cover native eligibility, Samsung expanded-view timers/actions/contrast, legacy preference persistence, background service continuity, Stop/dismissal and blocked permission.
 
-Routine tests use synthetic Android location fixes to cover presence, confirmed exit, return cancellation, persisted deadlines, Stop races, duplicate checkpoints and expiry with the screen off in forced idle. UI checks cover settings organization, duration validation, light/dark themes and large text. Google integration is opt-in: pass instrumentation arguments `liveMaps=true` and `class=com.julien_wff.tothehome.GoogleWorkPickerTest` to verify real map loading and native search; it makes Google requests but does not save a work location or call PRIM.
+Routine tests use synthetic Android location fixes to cover presence, confirmed exit, return cancellation, persisted deadlines, Stop races, duplicate checkpoints and expiry with the screen off in forced idle. UI checks cover settings organization, duration validation, light/dark themes and large text. Google integration is opt-in: pass instrumentation arguments `liveMaps=true` and `class=com.julien_wff.gotime.GoogleWorkPickerTest` to verify real map loading and native search; it makes Google requests but does not save a work location or call PRIM.
 
 Address formatting is covered by `WorkAddressTest`; opt in to its real native-geocoder probe with `liveGeocoder=true`. On an emulator with background location initially revoked, `WorkPermissionFlowTest` with `permissionFlow=true` verifies the direct native location-permission page and a repeat attempt after backing out. This permission test restores the saved routine and grants background location during cleanup; run it only on a test device.
 

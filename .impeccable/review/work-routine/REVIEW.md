@@ -21,7 +21,7 @@ Verification: 24 unit tests and targeted settings, journey, address and native p
 | [Settings, dark and large text](settings-hub-dark-large.png) | Hierarchy, wrapping and contrast |
 | [Routine, dark](routine-dark.png) | Address, configured values and next verification |
 | [Missing background access](settings-missing-background.png) | Integrated permission action |
-| [System location permission page](background-location-permission.png) | Direct native handoff to Allow all the time |
+| System location permission page | Direct native handoff to Allow all the time |
 | [Native map](google-map-picker.png) | Loaded tiles, draggable pin and work radius |
 | [Native search](google-search-results.png) | Live Places predictions for a public station |
 

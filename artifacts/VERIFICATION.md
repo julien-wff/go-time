@@ -9,7 +9,7 @@
 - Independent finish review: **ship**, no material fixes requested.
 - Emulator display size, font scale and light theme restored after verification. App left installed and open.
 
-Evidence: `departures-live.png`, `departures-dark-large-text.png`, `departures-dark-footer.png`, `instrumentation-tests.log`, `build-checks.log`.
+Evidence: `departures-dark-footer.png`, `instrumentation-tests.log`, `build-checks.log`.
 
 Limits: private development build; the compiled API credential is extractable from the APK. Android SDK 37 minimum inherited from the starter. No physical device or tablet was tested.
 

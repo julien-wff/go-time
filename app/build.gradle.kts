@@ -15,19 +15,19 @@ val mapsKey = (System.getenv("GOOGLE_MAPS_API_KEY") ?: localEnv.getProperty("GOO
     .trim().removeSurrounding("\"").removeSurrounding("'")
 
 android {
-    namespace = "com.julien_wff.tothehome"
+    namespace = "com.julien_wff.gotime"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
         }
     }
     defaultConfig {
-        applicationId = "com.julien_wff.tothehome"
+        applicationId = "com.julien_wff.gotime"
         minSdk = 37
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        testInstrumentationRunner = "com.julien_wff.tothehome.FixtureTestRunner"
+        testInstrumentationRunner = "com.julien_wff.gotime.FixtureTestRunner"
         buildConfigField("String", "PRIM_API_KEY", "\"${primKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"${mapsKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         manifestPlaceholders["googleMapsApiKey"] = mapsKey

@@ -1,5 +1,5 @@
 ﻿---
-name: To the Home
+name: Go Time
 description: A native, glanceable Transilien departure board
 colors:
   forest: "#193E30"
@@ -43,7 +43,7 @@ components:
     padding: 24dp
 ---
 
-# Design System: To the Home
+# Design System: Go Time
 
 ## Overview
 A restrained native Android interface for checking a trip quickly. A tappable route header opens the saved-trip sheet above the forest-green next-departure panel and aligned timetable rows.

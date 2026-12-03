@@ -1,4 +1,4 @@
-﻿# To the Home
+﻿# Go Time
 
 <!-- impeccable:product-schema 1 -->
 
@@ -35,7 +35,7 @@ Users save trips and may give each one a name and a departure zone. On open, a b
 
 ## Brand Commitments
 
-The existing product name is To the Home.
+The existing product name is Go Time.
 
 ## Evidence on Hand
 
