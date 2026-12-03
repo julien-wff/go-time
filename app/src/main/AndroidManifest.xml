@@ -52,7 +52,7 @@
             android:foregroundServiceType="specialUse|location">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-requested live public transport departure monitoring, started manually or by the saved weekday work routine; automatic monitoring ends after leaving work plus the station travel duration." />
+                android:value="User-requested live public transport departure monitoring, started manually or by a saved trip schedule; automatic monitoring ends after leaving the departure zone plus the station travel duration." />
         </service>
     </application>
 

@@ -10,6 +10,8 @@ import android.provider.Settings
 import com.julien_wff.tothehome.ToTheHomeApplication
 import com.julien_wff.tothehome.data.WorkLocationProvider
 import com.julien_wff.tothehome.data.WorkPlaces
+import com.julien_wff.tothehome.data.TripsStore
+import com.julien_wff.tothehome.data.hasDetection
 import com.julien_wff.tothehome.domain.*
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -17,9 +19,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 data class WorkRoutineState(
     val ready: Boolean = false,
@@ -36,6 +44,7 @@ class WorkRoutineController(
     private val repository: WorkRoutineRepository,
     private val notifications: NotificationController,
     private val scope: CoroutineScope,
+    private val trips: TripsStore? = null,
 ) {
     companion object {
         const val CHECK = "com.julien_wff.tothehome.CHECK_WORK"
@@ -47,6 +56,7 @@ class WorkRoutineController(
     val places = WorkPlaces(context)
     val addresses = com.julien_wff.tothehome.data.WorkAddressGeocoder(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val tripAlarm = trips?.let { TripCheckAlarm(context, it) }
     private val mutableState = MutableStateFlow(WorkRoutineState())
     val state = mutableState.asStateFlow()
     private val writes = Mutex()
@@ -55,6 +65,13 @@ class WorkRoutineController(
     val bootCount get() = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT)
 
     init {
+        if (trips != null) scope.launch {
+            try {
+                trips.library.map { library -> library.trips.map { Triple(it.id, it.routine, it.handledDate) } }
+                    .distinctUntilChanged().collect { reconcile() }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { /* The routine observer exposes storage failures. */ }
+        }
         scope.launch {
             // The application owns mutually referring lazy controllers; finish construction before observing cached data.
             kotlinx.coroutines.yield()
@@ -88,15 +105,22 @@ class WorkRoutineController(
         else -> null
     }
 
-    fun reconcile() {
+    fun reconcile(resetAlarm: Boolean = false) {
         if (!state.value.ready) return
         val record = state.value.record
-        val issue = missingAccess() ?: if (record.routine.location == null && record.routine.placeId == null) "Choisir votre lieu de travail" else null
-        val next = if (record.routine.enabled && issue == null)
-            nextWorkCheck(record.routine.checkTime, Instant.now(), record.handledDate) else null
+        val issue = missingAccess() ?: if (record.routine.location == null && record.routine.placeId == null) "Choisir une zone de départ" else null
+        val next = if (record.routine.enabled && record.routine.days.isNotEmpty() && issue == null)
+            nextWorkCheck(record.routine.checkTime, Instant.now(), record.handledDate, record.routine.days) else null
         mutableState.value = state.value.copy(issue = issue, nextCheck = next)
-        alarms.cancel(pending(CHECK))
-        if (next != null) {
+        if (tripAlarm != null) scope.launch {
+            try { tripAlarm.reconcile(missingAccess() == null, resetAlarm) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                mutableState.value = state.value.copy(error = "Impossible de programmer la prochaine vérification.")
+            }
+        }
+        else alarms.cancel(pending(CHECK))
+        if (tripAlarm == null && next != null) {
             try { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toEpochMilli(), pending(CHECK)) }
             catch (_: SecurityException) { mutableState.value = state.value.copy(issue = "Autoriser les alarmes et rappels", nextCheck = null) }
         }
@@ -151,6 +175,110 @@ class WorkRoutineController(
                 mutableState.value = state.value.copy(error = "Suivi non démarré. Réessayez.")
             } finally { mutableState.value = state.value.copy(starting = false) }
         }
+    }
+
+    fun startNow(tripId: String) {
+        if (state.value.starting || state.value.record.session != null || notifications.state.value.enabled ||
+            missingAccess() != null) return
+        startService(CHECK, tripId = tripId)
+    }
+
+    internal suspend fun skipTripCheck(at: Instant) {
+        val store = trips ?: return
+        val ids = tripAlarm!!.claim(at, Instant.now()).mapTo(hashSetOf()) { it.id }
+        if (ids.isNotEmpty()) saveOutcomes(store, ids, "Suivi déjà en cours.")
+        reconcile()
+    }
+
+    internal suspend fun checkpointTrips(at: Instant?, tripId: String?): WorkSession? {
+        val store = trips ?: return checkpoint(manual = tripId != null)
+        if (at == null && tripId == null) return null
+        val now = Instant.now()
+        val requestGeneration = generation
+        val candidates = if (at != null) tripAlarm!!.claim(at, now) else {
+            listOfNotNull(store.library.first().trip(tripId)?.takeIf { it.hasDetection() })
+        }
+        reconcile()
+        if (candidates.isEmpty()) return null
+        val ids = candidates.mapTo(hashSetOf()) { it.id }
+        if (notifications.state.value.enabled || state.value.record.session != null ||
+            notifications.state.value.saving || missingAccess() != null) {
+            if (at != null) store.edit { library ->
+                library.copy(trips = library.trips.map { if (it.id in ids) it.copy(outcome = "Suivi déjà en cours.") else it })
+            }
+            return null
+        }
+
+        mutableState.value = state.value.copy(starting = true, error = null)
+        try {
+            val zones = coroutineScope { candidates.map { trip ->
+                async { refreshZone(trip)?.let { trip to it } }
+            }.awaitAll().filterNotNull() }
+            if (zones.isEmpty()) {
+                saveOutcomes(store, ids, "Zone de départ à actualiser.")
+                return null
+            }
+            val first = locations.current(timeoutMillis = 10_000)
+            val needsAccuracy = first == null || zones.any { locations.presence(first, it.second) == WorkPresence.Uncertain }
+            val fix = if (needsAccuracy) locations.current(highAccuracy = true, timeoutMillis = 20_000,
+                maxAccuracyMeters = zones.minOf { it.second.radiusMeters } / 2f) ?: first else first
+            val winner = fix?.let { position ->
+                zones.filter { locations.presence(position, it.second) == WorkPresence.Inside }
+                    .minWithOrNull(compareBy({ it.first.routine.checkTime }, { locations.distance(position, it.second) }))
+            }
+            var accepted: WorkSession? = null
+            writes.withLock {
+                if (generation != requestGeneration || stoppingSession || notifications.state.value.enabled ||
+                    notifications.state.value.saving || missingAccess() != null) return@withLock
+                store.startAutomatic(bootCount) { library ->
+                    val chosen = winner?.let { (candidate, location) ->
+                        library.trip(candidate.id)?.takeIf { current ->
+                            current.hasDetection() &&
+                                current.routine.copy(location = candidate.routine.location) == candidate.routine &&
+                                current.routine.location == location
+                        }
+                    }
+                    accepted = chosen?.let { WorkSession(requireNotNull(winner).second, it.routine.travelMinutes, WorkPhase.AtWork,
+                        bootCount = bootCount, tripId = it.id) }
+                    library.copy(session = accepted, trips = library.trips.map { trip ->
+                        if (trip.id !in ids) trip else trip.copy(
+                            handledDate = now.atZone(WorkZone).toLocalDate(),
+                            outcome = when {
+                                trip.id == chosen?.id -> "Présence confirmée dans la zone de départ."
+                                fix == null -> "Position non confirmée."
+                                else -> "Absent de la zone de départ."
+                            })
+                    })
+                }
+            }
+            return accepted?.takeIf { generation == requestGeneration }
+        } finally {
+            mutableState.value = state.value.copy(starting = false)
+        }
+    }
+
+    private suspend fun saveOutcomes(store: TripsStore, ids: Set<String>, message: String) {
+        store.edit { library ->
+            library.copy(trips = library.trips.map { if (it.id in ids) it.copy(outcome = message) else it })
+        }
+    }
+
+    internal suspend fun refreshZone(trip: SavedTrip): WorkLocation? {
+        val routine = trip.routine
+        val now = Instant.now()
+        val previous = routine.location
+        val place = routine.placeId
+        if (place == null || previous?.needsRefresh(now) == false) return previous
+        val refreshed = try { withTimeoutOrNull(10_000) { places.location(place, routine.radiusMeters) } }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) { null }
+        val valid = refreshed ?: previous?.takeUnless { it.expired(Instant.now()) }
+        if (valid != previous) trips?.edit { library ->
+            library.updateTrip(trip.id) { saved ->
+                if (saved.routine == routine) saved.copy(routine = routine.copy(location = valid)) else saved
+            }
+        }
+        return valid
     }
 
     internal suspend fun checkpoint(now: Instant = Instant.now(), manual: Boolean = false): WorkSession? {
@@ -230,8 +358,9 @@ class WorkRoutineController(
         }
     }
 
-    fun startService(action: String) {
-        try { context.startForegroundService(Intent(context, DepartureNotificationService::class.java).setAction(action)) }
+    fun startService(action: String, at: Instant? = null, tripId: String? = null) {
+        try { context.startForegroundService(Intent(context, DepartureNotificationService::class.java).setAction(action)
+            .putExtra("checkAt", at?.toEpochMilli() ?: 0L).putExtra("checkTrip", tripId)) }
         catch (_: RuntimeException) {
             clearSession()
             mutableState.value = state.value.copy(error = "Suivi non démarré. Ouvrez l'application et vérifiez les autorisations.")
@@ -252,14 +381,18 @@ class WorkRoutineReceiver : BroadcastReceiver() {
                 app.routine.state.first { it.ready || it.error != null }
                 val routine = app.routine
                 when (intent.action) {
-                    WorkRoutineController.CHECK -> if (routine.missingAccess() == null) routine.startService(WorkRoutineController.CHECK)
+                    WorkRoutineController.CHECK -> if (routine.missingAccess() == null) {
+                        val at = intent.data?.lastPathSegment?.toLongOrNull()?.let(Instant::ofEpochMilli)
+                        if (at != null) routine.startService(WorkRoutineController.CHECK, at)
+                        else routine.reconcile()
+                    }
                     WorkRoutineController.EXPIRE -> {
                         val session = routine.state.value.record.session
                         if (session?.remainingMillis(Instant.now(), SystemClock.elapsedRealtime(), routine.bootCount)?.let { it <= 0 } == true)
                             app.notifications.stop()
                     }
                     else -> {
-                        routine.reconcile()
+                        routine.reconcile(resetAlarm = true)
                         if (routine.state.value.record.session != null && routine.missingAccess() == null)
                             routine.startService(WorkRoutineController.RESTORE)
                     }

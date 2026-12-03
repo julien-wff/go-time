@@ -1,6 +1,6 @@
 ﻿# To the Home — Android
 
-A self-contained Kotlin / Jetpack Compose app showing the next five departures for one saved Île-de-France journey. It defaults to **Transilien J from Asnières-sur-Seine towards Ermont-Eaubonne**.
+A Kotlin and Jetpack Compose app showing the next five departures for saved Île-de-France trips.
 
 ## Build and run
 
@@ -12,11 +12,11 @@ Use Android Studio with SDK 37 and the project's Gradle JVM (JDK 25). The existi
 
 The token is read at build time. Rebuild after changing it. A missing token produces an explicit error in the app. Enable **Calculator – Generic access (v2 / Navitia)** on the PRIM account for settings search, in addition to the existing next-departure API access.
 
-## Saved journey
+## Saved trips
 
-Open **Paramètres** from the departure-board header, then the **Mon trajet** summary. Search for a line, choose a departure station or stop, then select a main terminus and tap **Enregistrer** to return to settings. Search covers RER, Transilien, metro, tram, and bus; mode and network distinguish lines with the same number. Searches ignore accents and case.
+Tap the departure-board route to switch trips. At startup, a foreground location fix selects the nearest saved departure zone. If the result is unavailable or ambiguous, the board opens the last viewed trip. Trips can be named and managed from **Paramètres → Mes trajets**.
 
-One active journey is saved atomically with Android Preferences DataStore and restored before requesting departures. Until a replacement is saved, the original J journey remains active. Back discards unsaved edits; rotation retains the draft. Changing the line clears its stop and direction, and changing the stop clears its direction.
+A trip needs a line, departure stop and main terminus. The name and departure zone are optional. Preferences DataStore migrates the previously saved route and routine into one trip. Back discards unsaved edits and rotation retains the draft. Changing the line clears its stop and direction, and changing the stop clears its direction.
 
 The direction is an **exact terminus**, not every service traveling the same way. Settings offer the publisher's main route destinations; exhaustive short-turn destinations are outside this version. Live data remains subject to PRIM's coverage and prediction window. Saving a journey does not imply live departures are available for it.
 
@@ -26,9 +26,9 @@ The catalogue is loaded only when its picker is opened and cached for the sessio
 
 ## Behavior
 
-- One saved journey, with a departure board and settings page; the next usable departure leads, with following departures and cancellations below.
+- One trip at a time on the departures board; the next usable departure leads, with following departures and cancellations below.
 - Paris departure times, countdowns, platforms, mission codes and delay information when available.
-- A shared 60-second refresh limit while the departure screen is visible or notification monitoring is enabled. Manual refresh and failures share the cooldown. With monitoring off, closing the board stops automatic polling.
+- A shared 60-second refresh limit per route while the departure screen is visible or notification monitoring is enabled. Manual refresh and failures share the cooldown. With monitoring off, closing the board stops automatic polling.
 - Disappearing past trains, cancelled services retained at their scheduled time, and newest-update deduplication before departed-service filtering.
 - Predictions and theoretical times are distinct. Unknown delay is never reported as on time.
 - Timing statuses are hidden for source records older than 180 seconds, missing timestamps, future timestamps beyond 60 seconds, or expired delivery validity. No uncertainty label is displayed. This is an application freshness threshold, not a feed guarantee.
@@ -50,25 +50,25 @@ Open **Paramètres**, then **Notifications**. Turn on **Suivre les prochains dé
 - The foreground service shares the board's data, cooldown and journey-change protection. Native critical text updates at minute boundaries; custom content uses a system chronometer. Local departure/freshness boundaries change the notification without extra network requests. Stale, failed or theoretical data keeps absolute times without a live timer.
 - Polling is best effort under Android/Samsung power management. No battery exemption or boarding detection is included.
 
-## Automatic work departure
+## Automatic trip detection
 
-In **Départ automatique**, select your work location on a native Google map or through native Places search, choose a check time and enter the minutes needed to reach the station. Confirmed edits save immediately. Defaults are 17:00, 10 minutes and a 150 m work area; the map offers 25, 50, 75, 100, 150, 200 and 500 m radii. Enable the weekday switch and complete the contextual permission steps: notifications, precise location, background location (**Allow all the time**), location services and **Alarms & reminders**. The work location summary resolves the street number, street and city through Android’s asynchronous geocoder, with a coordinate fallback offline; successful results stay in memory and are reused while the app process lives. Background location uses a separate native permission request to open the location permission page. Missing access pauses the routine; it does not silently switch to an inaccurate schedule.
+In the trip editor, set **Zone de départ** on the map, then enable **Détection automatique**. Pick the Paris check time, days and travel time to the stop. Each trip defaults to Monday–Friday at 17:00, with a 10-minute travel time and 150 m zone. Saved schedules require notifications, precise/background location and alarms. Use the permission action in the saved trip editor.
 
-- One exact, idle-capable alarm checks presence Monday–Friday in **Europe/Paris**, including public holidays. If away or position cannot be confirmed within the bounded check, skip that day. Enabling after today's chosen time schedules the next weekday. There is no late-arrival watch.
-- With the routine enabled, **Démarrer maintenant** runs the same presence check immediately, including before the chosen time, on weekends or after today's check. It starts tracking only inside the saved work area. Checking and active tracking disable the button; failures show a toast and let you retry. Existing manual notification monitoring takes precedence. The saved schedule stays unchanged.
+- The next idle-capable alarm serves all trips. Each trip checks once per selected day. If simultaneous eligible trips contain the fix, the closest one starts tracking. An existing session continues while other checks are skipped. Android power management can delay alarm delivery.
+- With the routine enabled, **Démarrer maintenant** runs the same presence check immediately, including before the chosen time, on weekends or after today's check. It starts tracking only inside the saved departure zone. Checking and active tracking disable the button; failures show a toast and let you retry. Existing manual notification monitoring takes precedence. The saved schedule stays unchanged.
 - There are no standing location requests or departure polls between sessions unless the board is visible. The check uses at most 30 seconds of location acquisition; Android may briefly show a quiet verification notification. Departure polling and Live Update promotion start only after presence is confirmed.
 - Active sessions request balanced location updates at a 30-second target interval. An exit needs two accurate outside fixes at least 15 seconds apart, beyond the radius plus a 50 m margin. A possible exit triggers a higher-accuracy burst bounded to 30 seconds. Native/OEM location delivery and indoor reception can still introduce delays.
 - Presence verification retries an inadequate fix with a bounded 20-second acquisition from available fused, network and GPS providers, waiting for the work area's required accuracy. This avoids immediately rejecting the same coarse fused fix on Samsung. Balanced session tracking also listens to the network provider; GPS stays limited to accuracy bursts unless no balanced provider is available.
 - The notification ends the configured number of minutes after the first confirmed outside fix. Returning inside the work area cancels that deadline. Travel minutes alter countdowns only when the optional leave-by setting is enabled and the automatic session is at work. Existing sessions keep the settings snapshot they started with.
 - Stop/dismissal ends this session while keeping future checks enabled. Disabling the routine also stops its automatic session. An existing manual session takes precedence and still needs no location access.
 - Saved sessions and deadlines recover after process death/reboot; expired deadlines are not restarted, including when recovery is still waiting for a location fix. During a boot, elapsed time protects the walk timer against clock changes. Reboot recovery uses the persisted absolute deadline and revalidates location.
-- Notification updates sleep until refresh, countdown, departure or freshness boundaries rather than waking every second. Screen-off updates use cancellable wake-up alarms so AOD's minute text advances while the CPU sleeps; awake updates use coroutine delays. Deep idle can still defer alarms. The 60-second shared departure-request limit remains unchanged.
+- Notification updates sleep until refresh, countdown, departure or freshness boundaries rather than waking every second. Screen-off updates use cancellable wake-up alarms so AOD's minute text advances while the CPU sleeps; awake updates use coroutine delays. Deep idle can still defer alarms. Each route uses a shared 60-second refresh cooldown.
 
 ### Leave-by countdowns
 
-In **Notifications**, enable **Compte à rebours avant de partir** to count down to the latest time to leave work: train departure minus the session’s travel minutes minus a fixed 2-minute buffer. The option defaults to off and remains saved across Stop, departure from work, app restarts and reboot. It can be changed even when no tracking is active and does not start tracking or request permissions.
+In **Notifications**, enable **Compte à rebours avant de partir** to count down to the latest time to leave the departure zone: train departure minus the session’s travel minutes minus a fixed 2-minute buffer. The option defaults to off and remains saved across Stop, departure from work, app restarts and reboot. It can be changed even when no tracking is active and does not start tracking or request permissions.
 
-Scheduled automatic sessions and **Démarrer maintenant** both use it after confirming presence at work. The lock screen leads with a large leave-by countdown beside its train time; AOD keeps the same hierarchy in minutes, and following rows pair train times with left-aligned leave-by minutes. The pill keeps the leave-by minutes even when the first prediction is older than the following trains. Trains whose leave-by time has passed are skipped; if none remain, monitoring continues with an explicit message. Leave-by countdowns are planning estimates from the latest known departure times; old, theoretical or failed updates retain the timers with an explicit refresh warning. Train-departure countdowns outside this mode still require fresh predictions. A confirmed exit restores ordinary train-departure countdowns; returning inside restores leave-by mode. Ordinary manual notification monitoring and the in-app board retain their existing behavior.
+Scheduled automatic sessions and **Démarrer maintenant** both use it after confirming presence in the departure zone. The lock screen leads with a large leave-by countdown beside its train time; AOD keeps the same hierarchy in minutes, and following rows pair train times with left-aligned leave-by minutes. The pill keeps the leave-by minutes even when the first prediction is older than the following trains. Trains whose leave-by time has passed are skipped; if none remain, monitoring continues with an explicit message. Leave-by countdowns are planning estimates from the latest known departure times; old, theoretical or failed updates retain the timers with an explicit refresh warning. Train-departure countdowns outside this mode still require fresh predictions. A confirmed exit restores ordinary train-departure countdowns; returning inside restores leave-by mode. Ordinary manual notification monitoring and the in-app board retain their existing behavior.
 
 ### Google Maps setup
 

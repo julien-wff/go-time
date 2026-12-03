@@ -23,8 +23,6 @@ import com.julien_wff.tothehome.domain.*
 import com.julien_wff.tothehome.notifications.WorkRoutineState
 import com.julien_wff.tothehome.ui.*
 import com.julien_wff.tothehome.ui.theme.ToTheHomeTheme
-import com.julien_wff.tothehome.data.WorkRoutinePreferences
-import com.julien_wff.tothehome.data.journeyDataStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -82,7 +80,7 @@ class WorkRoutineSettingsTest {
     @Test fun settingsHubShowsTheJourneyRoutineAndNotificationsAtLargeText() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val app = context.applicationContext as FixtureApplication
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         val dark = mutableStateOf(false)
         try {
@@ -234,7 +232,7 @@ class WorkRoutineSettingsTest {
             Column(Modifier.padding(24.dp)) { WorkRadiusPicker(radius.value) { radius.value = it } }
         } } }
         for ((index, option) in listOf(25, 50, 75, 100, 150, 200, 500).withIndex()) {
-            compose.onNodeWithContentDescription("Rayon de la zone de travail")
+            compose.onNodeWithContentDescription("Rayon de la zone de départ")
                 .performSemanticsAction(SemanticsActions.SetProgress) { it(index.toFloat()) }
             compose.runOnIdle { assertEquals(option, radius.value) }
             compose.onNodeWithText("$option m").assertIsDisplayed()

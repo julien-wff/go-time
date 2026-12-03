@@ -2,6 +2,7 @@ package com.julien_wff.tothehome.notifications
 
 import com.julien_wff.tothehome.domain.Departure
 import com.julien_wff.tothehome.domain.DepartureBoardState
+import com.julien_wff.tothehome.domain.badgeColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -51,11 +52,12 @@ data class DepartureNotificationContent(
                 leaveBy -> "Train de ${notificationClock.format(row.time)}"
                 else -> notificationClock.format(row.time)
             }
+            val (lineColor, lineTextColor) = state.journey.line.badgeColors
             return DepartureNotificationContent(
                 line = state.journey.line.code,
-                lineColor = state.journey.line.color,
-                lineTextColor = state.journey.line.textColor,
-                station = state.journey.stop.name.replace(Regex(" \\([^()]*\\)$"), ""),
+                lineColor = lineColor,
+                lineTextColor = lineTextColor,
+                station = state.journey.stop.stationName,
                 direction = state.journey.direction.name,
                 time = next?.let { notificationClock.format(it.time) },
                 platform = next?.platform?.takeIf { it.isNotBlank() }?.let {

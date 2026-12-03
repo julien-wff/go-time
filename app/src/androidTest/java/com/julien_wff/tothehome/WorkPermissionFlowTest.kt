@@ -8,8 +8,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.julien_wff.tothehome.data.WorkRoutinePreferences
-import com.julien_wff.tothehome.data.journeyDataStore
 import com.julien_wff.tothehome.domain.*
 import com.julien_wff.tothehome.ui.SettingsHome
 import com.julien_wff.tothehome.ui.theme.ToTheHomeTheme
@@ -42,7 +40,7 @@ class WorkPermissionFlowTest {
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
         for (permission in listOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.ACCESS_FINE_LOCATION)) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         try {
             preferences.update { RoutineRecord(WorkRoutine(true, WorkLocation(48.9, 2.3))) }

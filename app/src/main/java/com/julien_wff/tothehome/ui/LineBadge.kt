@@ -16,11 +16,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.julien_wff.tothehome.domain.TransitLine
+import com.julien_wff.tothehome.domain.badgeColors
 
 @Composable
 fun LineBadge(line: TransitLine) {
-    val background = badgeColor(line.color) ?: MaterialTheme.colorScheme.primaryContainer
-    val suppliedForeground = badgeColor(line.textColor)
+    val (backgroundHex, foregroundHex) = line.badgeColors
+    val background = badgeColor(backgroundHex) ?: MaterialTheme.colorScheme.primaryContainer
+    val suppliedForeground = badgeColor(foregroundHex)
     val foreground = suppliedForeground?.takeIf {
         (maxOf(background.luminance(), it.luminance()) + 0.05f) /
             (minOf(background.luminance(), it.luminance()) + 0.05f) >= 4.5f

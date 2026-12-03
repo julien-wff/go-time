@@ -3,6 +3,7 @@ package com.julien_wff.tothehome.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.julien_wff.tothehome.domain.*
+import com.julien_wff.tothehome.data.TripsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,14 +41,21 @@ data class SettingsState(
     val saveError: String? = null,
     val saving: Boolean = false,
     val saved: Boolean = false,
+    val tripId: String? = null,
+    val originalTrip: SavedTrip? = null,
+    val tripName: String = "",
+    val routine: WorkRoutine = WorkRoutine(),
 ) {
     val draft: Journey? get() = line?.let { l -> stop?.let { s -> direction?.let { Journey(l, s, it) } } }
-    val canSave: Boolean get() = !saving && draft != null && draft != original
+    val canSave: Boolean get() = !saving && draft != null &&
+        (!routine.enabled || ((routine.location != null || routine.placeId != null) && routine.days.isNotEmpty())) &&
+        (draft != original || originalTrip?.let { it.name != tripName.trim() || it.routine != routine } == true)
 }
 
 class SettingsViewModel(
     private val catalogue: TransitCatalogueRepository,
     private val journeys: JourneyRepository,
+    private val trips: TripsStore? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SettingsState())
     val state = mutableState.asStateFlow()
@@ -59,6 +67,22 @@ class SettingsViewModel(
         mutableState.value = SettingsState(journey, journey.line, journey.stop, journey.direction)
     }
 
+    fun openTrip(trip: SavedTrip?) {
+        close()
+        val journey = trip?.journey
+        mutableState.value = SettingsState(journey, journey?.line, journey?.stop, journey?.direction,
+            tripId = trip?.id ?: java.util.UUID.randomUUID().toString(), originalTrip = trip,
+            tripName = trip?.name.orEmpty(), routine = trip?.routine ?: WorkRoutine())
+    }
+
+    fun nameTrip(name: String) {
+        if (!state.value.saving) mutableState.value = state.value.copy(tripName = name)
+    }
+
+    fun editRoutine(edit: (WorkRoutine) -> WorkRoutine) {
+        if (!state.value.saving) mutableState.value = state.value.copy(routine = edit(state.value.routine))
+    }
+
     fun close() {
         loadJob?.cancel()
         saveJob?.cancel()
@@ -67,7 +91,7 @@ class SettingsViewModel(
 
     fun openPicker(picker: JourneyPicker) {
         val current = mutableState.value
-        if (current.saving || current.line == null ||
+        if (current.saving || (current.line == null && picker in setOf(JourneyPicker.Stop, JourneyPicker.Direction)) ||
             (picker == JourneyPicker.Direction && current.stop == null)) return
         loadJob?.cancel()
         mutableState.value = current.copy(picker = picker, query = if (current.picker == picker) current.query else "",
@@ -81,13 +105,13 @@ class SettingsViewModel(
                         mutableState.value = mutableState.value.copy(lines = lines, loading = false)
                     }
                     JourneyPicker.Stop -> {
-                        val stops = catalogue.stops(current.line)
+                        val stops = catalogue.stops(requireNotNull(current.line))
                         val selectedId = current.stop?.let { it.id.ifBlank { catalogue.canonicalStopAreaId(it.monitoringRef) } }
                         currentCoroutineContext().ensureActive()
                         mutableState.value = mutableState.value.copy(stops = stops, selectedStopId = selectedId, loading = false)
                     }
                     JourneyPicker.Direction -> {
-                        val directions = catalogue.directions(current.line)
+                        val directions = catalogue.directions(requireNotNull(current.line))
                         val selectedId = current.direction?.let {
                             it.id.ifBlank { catalogue.canonicalStopAreaId(it.references.first()) }
                         }
@@ -170,8 +194,12 @@ class SettingsViewModel(
         mutableState.value = current.copy(saving = true, saveError = null)
         saveJob = viewModelScope.launch {
             try {
-                val resolved = draft.copy(direction = catalogue.resolveDirection(draft.direction))
-                journeys.save(resolved)
+                val resolved = if (draft == current.original) draft
+                    else draft.copy(direction = catalogue.resolveDirection(draft.direction))
+                if (trips != null && current.tripId != null) {
+                    trips.save(SavedTrip(current.tripId, resolved, current.tripName.trim(), current.routine),
+                        adding = current.originalTrip == null)
+                } else journeys.save(resolved)
                 currentCoroutineContext().ensureActive()
                 mutableState.value = mutableState.value.copy(saving = false, saved = true)
             } catch (error: CancellationException) {

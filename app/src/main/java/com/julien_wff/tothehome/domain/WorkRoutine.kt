@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 val WorkZone: ZoneId = ZoneId.of("Europe/Paris")
 val WorkRadii = listOf(25, 50, 75, 100, 150, 200, 500)
+val Weekdays = DayOfWeek.entries.take(5).toSet()
 
 data class WorkLocation(
     val latitude: Double,
@@ -37,15 +38,18 @@ data class WorkRoutine(
     val travelMinutes: Int = 10,
     val placeId: String? = location?.placeId,
     val radiusMeters: Int = location?.radiusMeters ?: 150,
+    val days: Set<DayOfWeek> = Weekdays,
 ) {
     init { require(travelMinutes in 1..120 && radiusMeters in 25..500) }
 }
 
-fun nextWorkCheck(time: LocalTime, now: Instant, handledDate: LocalDate? = null): Instant {
+fun nextWorkCheck(time: LocalTime, now: Instant, handledDate: LocalDate? = null,
+    days: Set<DayOfWeek> = Weekdays): Instant {
+    require(days.isNotEmpty())
     var day = now.atZone(WorkZone).toLocalDate()
     while (true) {
         val candidate = day.atTime(time).atZone(WorkZone).toInstant()
-        if (day.dayOfWeek != DayOfWeek.SATURDAY && day.dayOfWeek != DayOfWeek.SUNDAY &&
+        if (day.dayOfWeek in days &&
             day != handledDate && candidate.isAfter(now)) return candidate
         day = day.plusDays(1)
     }
@@ -62,6 +66,7 @@ data class WorkSession(
     val deadlineElapsed: Long? = null,
     val bootCount: Int,
     val id: String = java.util.UUID.randomUUID().toString(),
+    val tripId: String? = null,
 ) {
     init {
         require(travelMinutes in 1..120)

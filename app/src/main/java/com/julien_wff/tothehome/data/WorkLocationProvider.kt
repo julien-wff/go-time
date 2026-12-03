@@ -20,6 +20,8 @@ import kotlin.coroutines.resume
 class WorkLocationProvider(private val context: Context) {
     private val manager = context.getSystemService(LocationManager::class.java)
     val precise get() = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val foreground get() = precise ||
+        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     val background get() = context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
     val enabled get() = manager.isLocationEnabled
     private fun provider(): String? = listOf(LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER,
@@ -27,8 +29,8 @@ class WorkLocationProvider(private val context: Context) {
 
     @android.annotation.SuppressLint("MissingPermission")
     suspend fun current(highAccuracy: Boolean = false, timeoutMillis: Long = 20_000,
-        maxAccuracyMeters: Float = Float.MAX_VALUE): Location? {
-        if (!precise || !enabled) return null
+        maxAccuracyMeters: Float = Float.MAX_VALUE, allowApproximate: Boolean = false): Location? {
+        if (!(if (allowApproximate) foreground else precise) || !enabled) return null
         if (highAccuracy) return withTimeoutOrNull(timeoutMillis) {
             // A one-shot retry can immediately return the same coarse fix on Samsung.
             updates(highAccuracy = true).firstOrNull { it.accuracy <= maxAccuracyMeters }
@@ -81,8 +83,12 @@ class WorkLocationProvider(private val context: Context) {
 
     fun presence(location: Location, work: WorkLocation): WorkPresence {
         if (!fresh(location)) return WorkPresence.Uncertain
-        val distance = FloatArray(1)
-        Location.distanceBetween(location.latitude, location.longitude, work.latitude, work.longitude, distance)
-        return workPresence(distance[0], location.accuracy, work.radiusMeters)
+        return workPresence(distance(location, work), location.accuracy, work.radiusMeters)
+    }
+
+    fun distance(location: Location, zone: WorkLocation): Float {
+        val result = FloatArray(1)
+        Location.distanceBetween(location.latitude, location.longitude, zone.latitude, zone.longitude, result)
+        return result[0]
     }
 }

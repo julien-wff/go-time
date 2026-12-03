@@ -203,7 +203,8 @@ class WorkRoutineInstrumentationTest {
     @Test fun manualStartChecksTheZoneAndCanRetryAfterAnOutsideCheck() = runBlocking {
         access()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val tripId = checkNotNull(app.trips.library.first().lastViewed).id
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         val notificationPreferences = NotificationPreferencesStore(context.journeyDataStore)
         val originalLeaveBy = notificationPreferences.preferences.first().leaveByCountdownEnabled
@@ -224,16 +225,16 @@ class WorkRoutineInstrumentationTest {
             preferences.update { RoutineRecord(WorkRoutine(true, work, checkTime = LocalTime.MAX), handledDate = today) }
             waitFor { app.routine.state.value.record.routine.checkTime == LocalTime.MAX }
             locations.fix(work.latitude + 0.02)
-            instrumentation.runOnMainSync { app.routine.startNow(); app.routine.startNow() }
+            instrumentation.runOnMainSync { app.routine.startNow(tripId); app.routine.startNow(tripId) }
             waitFor { app.routine.state.value.record.outcome?.contains("Absent") == true }
-            waitFor { app.routine.state.value.record.session == null && !app.notifications.state.value.saving }
-            assertTrue(manager.activeNotifications.none { it.id == DepartureNotifications.NOTIFICATION_ID })
+            waitFor { app.routine.state.value.record.session == null && !app.notifications.state.value.saving &&
+                manager.activeNotifications.none { it.id == DepartureNotifications.NOTIFICATION_ID } }
             locations.fix(work.latitude)
-            instrumentation.runOnMainSync { app.routine.startNow() }
+            instrumentation.runOnMainSync { app.routine.startNow(tripId) }
             waitFor { app.routine.state.value.record.session?.phase == WorkPhase.AtWork }
             waitFor { postedMatches(10) }
             val sessionId = app.routine.state.value.record.session!!.id
-            instrumentation.runOnMainSync { app.routine.startNow() }
+            instrumentation.runOnMainSync { app.routine.startNow(tripId) }
             assertEquals(sessionId, app.routine.state.value.record.session!!.id)
             assertFalse(app.notifications.state.value.enabled)
             assertEquals(LocalTime.MAX, app.routine.state.value.record.routine.checkTime)
@@ -258,7 +259,7 @@ class WorkRoutineInstrumentationTest {
     @Test fun manualStartWaitsForAnAccurateNetworkFixWhenFusedStaysCoarse() = runBlocking {
         access()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
         instrumentation.runOnMainSync { app.notifications.stop() }
@@ -325,7 +326,7 @@ class WorkRoutineInstrumentationTest {
     @Test fun automaticSessionConfirmsExitCancelsOnReturnAndExpiresWithoutDisablingTheRoutine() = runBlocking {
         access()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         val notificationPreferences = NotificationPreferencesStore(context.journeyDataStore)
         val originalLeaveBy = notificationPreferences.preferences.first().leaveByCountdownEnabled
@@ -404,7 +405,7 @@ class WorkRoutineInstrumentationTest {
     @Test fun restoredWalkExpiresWhileWaitingForLocationAndCannotBeRevivedByALateReturn() = runBlocking {
         access()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         waitFor { app.routine.state.value.ready && app.notifications.state.value.ready }
         instrumentation.runOnMainSync { app.notifications.stop() }
@@ -435,7 +436,7 @@ class WorkRoutineInstrumentationTest {
     @Test fun outsideCheckStopsWithoutFetchingDeparturesOrPromotingTheNotification() = runBlocking {
         access()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        val preferences = WorkRoutinePreferences(context.journeyDataStore)
+        val preferences = app.trips.routines
         val original = preferences.records.first()
         waitFor { app.routine.state.value.ready && app.notifications.state.value.ready && app.departures.state.value.updatedAt != null }
         instrumentation.runOnMainSync { app.notifications.stop() }

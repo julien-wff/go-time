@@ -6,9 +6,12 @@ import androidx.test.runner.AndroidJUnitRunner
 import com.julien_wff.tothehome.data.DeparturesMonitor
 import com.julien_wff.tothehome.domain.Departure
 import com.julien_wff.tothehome.domain.DeparturesRepository
+import com.julien_wff.tothehome.domain.Journey
+import com.julien_wff.tothehome.domain.SavedTrip
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.IOException
@@ -20,6 +23,12 @@ class FixtureTestRunner : AndroidJUnitRunner() {
 }
 
 class FixtureApplication : ToTheHomeApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        runBlocking {
+            trips.edit { if (it.trips.isEmpty()) it.copy(trips = listOf(SavedTrip("fixture", Journey.Default))) else it }
+        }
+    }
     val requests = AtomicInteger()
     @Volatile var predictionAgeSeconds = 0L
     @Volatile var failDepartures = false
@@ -32,6 +41,6 @@ class FixtureApplication : ToTheHomeApplication() {
                 Departure("fixture-" + index, now.plusSeconds(seconds), now.plusSeconds(seconds),
                     now.minusSeconds(predictionAgeSeconds), now.plusSeconds(600), "", "ERMU", "5", "", true, 0, false)
             }
-        }, journeys, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        }, journeys, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), routeScoped = true)
     }
 }

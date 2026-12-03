@@ -67,7 +67,7 @@ class GoogleWorkPickerTest {
         }
         assertTrue("Google map tiles did not load", loaded.await(30, TimeUnit.SECONDS))
         capture("google-map-picker")
-        compose.onNodeWithContentDescription("Rayon de la zone de travail")
+        compose.onNodeWithContentDescription("Rayon de la zone de départ")
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0f) }
         compose.onNodeWithText("Rechercher une adresse ou un lieu").performClick()
         val input = node("search input") { it.isEditable }

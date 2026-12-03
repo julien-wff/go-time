@@ -29,6 +29,7 @@ class DepartureNotifications(private val context: Context) {
         const val NOTIFICATION_ID = 1001
         internal const val SAMSUNG_EXPANDED_VIEW = "android.ongoingActivityNoti.nowbarExpandRemoteView"
         const val OPEN_BOARD = "open_departure_board"
+        const val OPEN_TRIP = "open_trip_id"
         const val ACTION_STOP = "com.julien_wff.tothehome.STOP_MONITORING"
     }
 
@@ -41,14 +42,14 @@ class DepartureNotifications(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun checking(): Notification {
+    fun checking(automatic: Boolean = true): Notification {
         val stop = PendingIntent.getService(context, 1,
             Intent(context, DepartureNotificationService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_departure_notification)
-            .setContentTitle("Vérification du lieu de travail")
-            .setContentText("Recherche de votre position…")
+            .setContentTitle(if (automatic) "Vérification de la zone de départ" else "Suivi des départs")
+            .setContentText(if (automatic) "Recherche de votre position…" else "Chargement des horaires…")
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.notification_stop), stop).build())
@@ -56,9 +57,11 @@ class DepartureNotifications(private val context: Context) {
     }
 
     fun build(content: DepartureNotificationContent, ambient: Boolean = false,
-        locked: Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked): Notification {
+        locked: Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+        tripId: String? = null): Notification {
         val open = PendingIntent.getActivity(context, 0,
             Intent(context, MainActivity::class.java).putExtra(OPEN_BOARD, true)
+                .putExtra(OPEN_TRIP, tripId)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(context, 1,
@@ -81,7 +84,7 @@ class DepartureNotifications(private val context: Context) {
         content.countdownAt?.let { builder.setWhen(it.toEpochMilli()) }
         val heading = when {
             !locked -> content.pillCountdownMinutes?.let { "$it min" } ?: "—"
-            content.leaveByCountdown -> content.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ du travail"
+            content.leaveByCountdown -> content.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ automatique"
             else -> content.line + " · " + content.direction
         }
         val departureLabel = content.time?.let { if (content.leaveByCountdown) "Train de $it" else it }

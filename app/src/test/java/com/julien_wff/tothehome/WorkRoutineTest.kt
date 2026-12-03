@@ -9,6 +9,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorkRoutineTest {
+    @Test fun eachScheduleUsesItsOwnSelectedDays() {
+        val friday = Instant.parse("2026-11-27T18:00:00Z")
+        val saturday = java.time.DayOfWeek.SATURDAY
+        val sunday = java.time.DayOfWeek.SUNDAY
+        assertEquals(Instant.parse("2026-11-28T08:30:00Z"),
+            nextWorkCheck(LocalTime.of(9, 30), friday, days = setOf(saturday)))
+        assertEquals(Instant.parse("2026-11-29T15:00:00Z"),
+            nextWorkCheck(LocalTime.of(16, 0), friday, days = setOf(sunday)))
+    }
     private val now = Instant.parse("2026-11-20T16:00:00Z") // Friday, 17:00 in Paris.
     private val work = WorkLocation(48.9, 2.3)
 

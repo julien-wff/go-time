@@ -30,6 +30,7 @@ fun SettingsScreen(
     onSearch: (String) -> Unit,
     onSelect: (String) -> Unit,
     onSave: () -> Unit,
+    tripFields: @Composable () -> Unit = {},
     notifications: @Composable () -> Unit = {},
 ) {
     val title = when (state.picker) {
@@ -37,7 +38,11 @@ fun SettingsScreen(
         JourneyPicker.Line -> "Choisir une ligne"
         JourneyPicker.Stop -> "Choisir un arrêt"
         JourneyPicker.Direction -> "Choisir une direction"
-        null -> "Mon trajet"
+        null -> when {
+            state.tripId == null -> "Mon trajet"
+            state.originalTrip == null -> "Nouveau trajet"
+            else -> "Modifier le trajet"
+        }
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -56,7 +61,7 @@ fun SettingsScreen(
             } else {
                 LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), contentPadding = PaddingValues(24.dp)) {
                     item {
-                        Text("Mon trajet", style = MaterialTheme.typography.headlineMedium,
+                        if (state.tripId == null) Text("Mon trajet", style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                         Spacer(Modifier.height(8.dp))
                         JourneyField("Ligne", state.line?.let { "${it.mode} ${it.code}".trim() } ?: "Choisir une ligne",
@@ -65,6 +70,7 @@ fun SettingsScreen(
                             state.line != null && !state.saving) { onOpenPicker(JourneyPicker.Stop) }
                         JourneyField("Direction", state.direction?.name ?: "Choisir un terminus", "",
                             state.stop != null && !state.saving) { onOpenPicker(JourneyPicker.Direction) }
+                        tripFields()
                         state.saveError?.let {
                             Spacer(Modifier.height(24.dp))
                             Text(it, color = MaterialTheme.colorScheme.error)
@@ -114,7 +120,7 @@ private data class Choice(val id: String, val title: String, val detail: String 
     val searchable = searchKey("$title $detail ${line?.name.orEmpty()}")
 }
 
-private fun searchKey(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
+internal fun searchKey(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
 
 @Composable

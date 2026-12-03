@@ -209,7 +209,7 @@ class NotificationInstrumentationTest {
             delay(1_100)
             app.predictionAgeSeconds = if (stale) 181 else 0
             app.failDepartures = failed
-            val journey = original.copy(stop = original.stop.copy(name = "Fixture $label"))
+            val journey = original.copy(stop = original.stop.copy(name = "Fixture $label", monitoringRef = "fixture:$label"))
             app.journeys.save(journey)
             waitFor { app.departures.state.value.let { it.journey == journey && !it.refreshing &&
                 (if (failed) it.error != null else it.updatedAt != null) } }
@@ -226,7 +226,7 @@ class NotificationInstrumentationTest {
                 instrumentation.runOnMainSync { app.notifications.setEnabled(false) }
                 waitFor { !app.notifications.state.value.saving && !app.notifications.state.value.enabled && posted() == null }
                 instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
-                waitFor { !app.notifications.state.value.saving && posted() != null }
+                waitFor { !app.notifications.state.value.saving && posted()?.hasPromotableCharacteristics() == true }
                 assertTrue(posted()!!.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
                 response("recovery $index")
                 waitFor { posted()?.shortCriticalText != null && posted()?.extras
@@ -275,9 +275,11 @@ class NotificationInstrumentationTest {
                 shell("input keyevent 223")
                 delay(500)
                 shell("input keyevent 224")
-                promptly("lock $cycle") { keyguard.isKeyguardLocked && title()?.matches(Regex("[0-9]+ min")) == false }
+                awaitKeyguard(keyguard, true)
+                promptly("lock $cycle") { title()?.matches(Regex("[0-9]+ min")) == false }
                 shell("wm dismiss-keyguard")
-                promptly("unlock $cycle") { !keyguard.isKeyguardLocked && title()?.matches(Regex("[0-9]+ min")) == true }
+                awaitKeyguard(keyguard, false)
+                promptly("unlock $cycle") { title()?.matches(Regex("[0-9]+ min")) == true }
             }
         } finally {
             instrumentation.runOnMainSync { app.notifications.stop() }
@@ -462,10 +464,12 @@ class NotificationInstrumentationTest {
             waitFor { !app.notifications.state.value.enabled && manager.activeNotifications.none {
                 it.id == DepartureNotifications.NOTIFICATION_ID } }
             waitFor { !app.notifications.state.value.saving }
-            instrumentation.runOnMainSync { app.notifications.setEnabled(true) }
-            waitFor { manager.activeNotifications.any { it.id == DepartureNotifications.NOTIFICATION_ID } }
-            manager.activeNotifications.single { it.id == DepartureNotifications.NOTIFICATION_ID }
-                .notification.deleteIntent.send()
+            ActivityScenario.launch(MainActivity::class.java).use { reopened ->
+                reopened.onActivity { app.notifications.setEnabled(true) }
+                waitFor { manager.activeNotifications.any { it.id == DepartureNotifications.NOTIFICATION_ID } }
+                manager.activeNotifications.single { it.id == DepartureNotifications.NOTIFICATION_ID }
+                    .notification.deleteIntent.send()
+            }
             waitFor { !app.notifications.state.value.enabled && manager.activeNotifications.none {
                 it.id == DepartureNotifications.NOTIFICATION_ID } }
             SystemClock.sleep(1_200)
@@ -582,7 +586,7 @@ class NotificationInstrumentationTest {
                 val updated = DepartureNotificationContent.from(state, now, 1)
                 val notification = renderer.build(updated, ambient, locked = true)
                 assertNull(notification.shortCriticalText)
-                assertEquals(updated.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ du travail",
+                assertEquals(updated.countdownMinutes?.let { "Partir dans $it min" } ?: "Départ automatique",
                     notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
                 renderer.addSamsungNowBarView(notification, updated, ambient)
                 notification.extras.getParcelable(DepartureNotifications.SAMSUNG_EXPANDED_VIEW,
@@ -623,6 +627,12 @@ class NotificationInstrumentationTest {
                 RemoteViews::class.java)!!.reapply(context, view)
             assertEquals(View.VISIBLE, view.findViewById<View>(R.id.notification_leave_heading).visibility)
             assertEquals(View.GONE, view.findViewById<View>(R.id.notification_train_heading).visibility)
+        }
+    }
+
+    private suspend fun awaitKeyguard(keyguard: android.app.KeyguardManager, locked: Boolean) {
+        withTimeout(15_000) {
+            while (keyguard.isKeyguardLocked != locked) delay(50)
         }
     }
 

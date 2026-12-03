@@ -3,6 +3,7 @@ package com.julien_wff.tothehome
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import com.julien_wff.tothehome.domain.*
+import com.julien_wff.tothehome.data.DeparturesMonitor
 import com.julien_wff.tothehome.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +19,13 @@ import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class JourneyViewModelsTest {
+    @Test fun lineJUsesTheSameBadgeForDefaultAndCatalogueTrips() {
+        val saved = Journey.Default.line
+        val catalogue = saved.copy(color = "D8E580", textColor = "000000")
+        assertEquals(saved.badgeColors, catalogue.badgeColors)
+        assertEquals("D8E580" to "000000", catalogue.copy(reference = "STIF:Line::another:").badgeColors)
+    }
+
     private val dispatcher = StandardTestDispatcher()
     private val models = ViewModelStore()
     private val bus = TransitLine("line:IDFM:C00042", "STIF:Line::C00042:", "42", "42", "Bus", "RATP")
@@ -168,6 +176,24 @@ class JourneyViewModelsTest {
         now = now.plusSeconds(1)
         model.refresh(); runCurrent()
         assertEquals(listOf(busJourney, Journey.Default, Journey.Default), requested)
+    }
+
+    @Test fun theBoardAndLiveTrackingShareRequestsOnlyWhenTheirRoutesMatch() = runTest(dispatcher) {
+        val requests = mutableListOf<Journey>()
+        val instant = Instant.parse("2026-11-18T17:00:00Z")
+        val monitor = DeparturesMonitor(DeparturesRepository { requests += it; emptyList() },
+            scope = backgroundScope, now = { instant }, routeScoped = true)
+        val tracked = backgroundScope.launch { monitor.observe(Journey.Default).collect {} }
+        val board = backgroundScope.launch { monitor.observe(busJourney).collect {} }
+        runCurrent()
+        assertEquals(listOf(Journey.Default, busJourney), requests)
+
+        board.cancel()
+        backgroundScope.launch { monitor.observe(Journey.Default).collect {} }
+        monitor.refresh(Journey.Default)
+        runCurrent()
+        assertEquals(listOf(Journey.Default, busJourney), requests)
+        assertTrue(tracked.isActive)
     }
 
     @Test fun oldResponseCannotReplaceBoardEvenAfterSwitchingBack() = runTest(dispatcher) {

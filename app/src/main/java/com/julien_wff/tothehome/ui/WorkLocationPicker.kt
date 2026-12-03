@@ -5,12 +5,14 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,13 +42,20 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?, onBack: () -> Unit,
+    onSave: (WorkLocation) -> Unit) =
+    WorkLocationPicker(controller, initial, onBack, initial?.placeId, initial?.radiusMeters ?: 150, onSave)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?, onBack: () -> Unit,
+    initialPlaceId: String?, initialRadius: Int,
     onSave: (WorkLocation) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var latitude by rememberSaveable { mutableDoubleStateOf(initial?.takeUnless { it.expired(Instant.now()) }?.latitude ?: 48.8566) }
     var longitude by rememberSaveable { mutableDoubleStateOf(initial?.takeUnless { it.expired(Instant.now()) }?.longitude ?: 2.3522) }
     var radius by rememberSaveable { mutableIntStateOf(WorkRadii.minBy {
-        abs(it - (initial?.radiusMeters ?: controller.state.value.record.routine.radiusMeters)) }) }
+        abs(it - initialRadius) }) }
     var chosen by rememberSaveable { mutableStateOf(initial != null && !initial.expired(Instant.now())) }
     var placeId by rememberSaveable { mutableStateOf(initial?.placeId) }
     var fetchedAt by rememberSaveable { mutableStateOf(initial?.fetchedAt?.toString()) }
@@ -87,7 +96,7 @@ fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?
         else error = "La position précise est nécessaire pour utiliser votre position actuelle."
     }
     LaunchedEffect(Unit) {
-        val reference = initial?.placeId ?: controller.state.value.record.routine.placeId
+        val reference = initialPlaceId
         if (reference != null && (initial == null || initial.needsRefresh(Instant.now()))) {
             busy = true
             try { select(controller.places.location(reference, radius)) }
@@ -101,7 +110,7 @@ fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?
         }
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = { TopAppBar(title = { Text("Lieu de travail") }, navigationIcon = {
+        topBar = { TopAppBar(title = { Text("Zone de départ") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Retour") }
         }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) }) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
@@ -109,7 +118,7 @@ fun WorkLocationPicker(controller: WorkRoutineController, initial: WorkLocation?
                 Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center) {
                     Text("Carte indisponible", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
-                    Text("La sélection du lieu de travail n'est pas configurée dans cette version.",
+                    Text("La carte n’est pas configurée dans cette version.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
@@ -149,12 +158,12 @@ internal fun WorkRadiusPicker(radius: Int, enabled: Boolean = true, onRadius: (I
     sliderState.value = index.toFloat()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Zone de travail", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("Rayon", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text("$radius m", style = MaterialTheme.typography.titleMedium)
         }
         Slider(sliderState, { onRadius(WorkRadii[it.roundToInt()]) }, enabled = enabled,
             modifier = Modifier.semantics {
-                contentDescription = "Rayon de la zone de travail"
+                contentDescription = "Rayon de la zone de départ"
                 stateDescription = "$radius mètres"
             })
     }
@@ -163,6 +172,8 @@ internal fun WorkRadiusPicker(radius: Int, enabled: Boolean = true, onRadius: (I
 @Composable
 private fun NativeWorkMap(latitude: Double, longitude: Double, chosen: Boolean, radius: Int, onSelect: (LatLng) -> Unit) {
     val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
+    val radiusStroke = with(LocalDensity.current) { 2.dp.toPx() }
     val owner = LocalLifecycleOwner.current
     val view = remember { MapView(context).apply { onCreate(null) } }
     var map by remember { mutableStateOf<GoogleMap?>(null) }
@@ -196,15 +207,20 @@ private fun NativeWorkMap(latitude: Double, longitude: Double, chosen: Boolean, 
             view.onDestroy()
         }
     }
-    LaunchedEffect(map, latitude, longitude, radius, chosen) {
+    LaunchedEffect(map, latitude, longitude, radius, chosen, dark, radiusStroke) {
         map?.let { google ->
             val point = LatLng(latitude, longitude)
             google.clear()
             if (chosen) {
-                google.addMarker(MarkerOptions().position(point).draggable(true).title("Lieu de travail"))
+                google.addMarker(MarkerOptions().position(point).draggable(true).title("Zone de départ"))
+                // Map tiles can stay light even when the surrounding app is dark.
+                if (dark) {
+                    google.addCircle(CircleOptions().center(point).radius(radius.toDouble())
+                        .strokeColor(0xFF193E30.toInt()).strokeWidth(radiusStroke * 2f))
+                }
                 google.addCircle(CircleOptions().center(point).radius(radius.toDouble())
-                    .strokeColor(android.graphics.Color.rgb(25, 62, 48)).strokeWidth(3f)
-                    .fillColor(android.graphics.Color.argb(35, 25, 62, 48)))
+                    .strokeColor(if (dark) 0xFFD6ECA2.toInt() else 0xFF193E30.toInt()).strokeWidth(radiusStroke)
+                    .fillColor(if (dark) 0x52D6ECA2 else 0x23193E30).zIndex(1f))
             }
             val zoom = if (chosen) 16f - kotlin.math.log2(radius / 150.0).toFloat() else 12f
             google.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))

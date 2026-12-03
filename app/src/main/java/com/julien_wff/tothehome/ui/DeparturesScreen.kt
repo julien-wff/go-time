@@ -1,6 +1,7 @@
 ﻿package com.julien_wff.tothehome.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,9 +14,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +76,8 @@ fun DeparturesRoute(model: DeparturesViewModel, onSettings: () -> Unit = {}) {
 }
 
 @Composable
-fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit, onSettings: () -> Unit = {}) {
+fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit, onSettings: () -> Unit = {},
+    onTrips: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val journey = state.journey
     val rows = state.departures.filter { !it.time.isBefore(now) }
@@ -88,8 +92,38 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
         ) {
             item {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                    if (onTrips != null) {
+                        Box(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Changer de trajet", role = Role.Button,
+                                onClick = onTrips).padding(vertical = 4.dp)) {
+                                Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
+                                    fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
+                                    style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
+                                    modifier = Modifier.padding(end = 48.dp).semantics { heading() })
+                                Spacer(Modifier.height(12.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LineBadge(journey.line)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text("Vers ${journey.direction.name}", style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f))
+                                    Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                                        Surface(shape = MaterialTheme.shapes.small,
+                                            color = colors.surfaceVariant, contentColor = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(32.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(painterResource(R.drawable.ic_swap_trips), null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd)) {
+                                Icon(painterResource(R.drawable.ic_settings), "Paramètres")
+                            }
+                        }
+                    } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(journey.stop.name.replace(Regex(" \\([^()]*\\)$"), ""), fontSize = 29.sp, lineHeight = 34.sp,
+                        Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
                             fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
                             modifier = Modifier.weight(1f).semantics { heading() })
                         IconButton(onClick = onSettings) {
@@ -104,6 +138,7 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
                             Text("Direction", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                             Text(journey.direction.name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                         }
+                    }
                     }
                     Spacer(Modifier.height(24.dp))
                     HorizontalDivider(color = colors.outlineVariant)

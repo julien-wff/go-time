@@ -17,13 +17,21 @@ class NotificationPreferencesStore(private val store: DataStore<Preferences>) : 
         NotificationPreferences(
             enabledBootCount = values[bootKey],
             leaveByCountdownEnabled = values[leaveByKey] ?: false,
+            tripId = values[ManualTripKey],
         )
     }
 
     override suspend fun setEnabledBootCount(bootCount: Int?) {
         store.edit { values ->
-            if (bootCount == null) values.remove(bootKey) else values[bootKey] = bootCount
+            if (bootCount == null) {
+                values.remove(bootKey)
+                values.remove(ManualTripKey)
+            } else values[bootKey] = bootCount
         }
+    }
+
+    override suspend fun setTrackedTrip(bootCount: Int, tripId: String) {
+        TripsStore(store).startManual(bootCount, tripId)
     }
 
     override suspend fun setLeaveByCountdownEnabled(enabled: Boolean) {

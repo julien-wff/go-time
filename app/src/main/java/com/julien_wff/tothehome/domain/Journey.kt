@@ -14,7 +14,14 @@ data class TransitLine(
     val rail: Boolean = false,
 )
 
-data class TransitStop(val id: String, val name: String, val monitoringRef: String)
+data class TransitStop(val id: String, val name: String, val monitoringRef: String) {
+    val stationName get() = name.replace(Regex(" \\([^()]*\\)$"), "")
+}
+
+val TransitLine.badgeColors: Pair<String, String>
+    get() = if (reference == Journey.Default.line.reference) {
+        Journey.Default.line.color to Journey.Default.line.textColor
+    } else color to textColor
 data class TransitDirection(val id: String, val name: String, val references: Set<String>)
 
 data class Journey(val line: TransitLine, val stop: TransitStop, val direction: TransitDirection) {

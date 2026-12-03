@@ -84,7 +84,7 @@ fun SettingsHome(journey: Journey, onBack: () -> Unit, onJourney: () -> Unit,
 }
 
 @Composable
-internal fun ActiveRoutineSession(session: WorkSession, onStop: () -> Unit) {
+internal fun ActiveRoutineSession(session: WorkSession, trackedTrip: String? = null, onStop: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
@@ -92,12 +92,15 @@ internal fun ActiveRoutineSession(session: WorkSession, onStop: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(painterResource(R.drawable.ic_departure_notification), null, Modifier.size(24.dp))
-                Text(when (session.phase) {
-                    WorkPhase.Walking -> "Arr\u00eat pr\u00e9vu \u00e0 " +
-                        DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(session.deadline)
-                    WorkPhase.Checking -> "V\u00e9rification de votre pr\u00e9sence\u2026"
-                    WorkPhase.AtWork -> "Au travail"
-                }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(when (session.phase) {
+                        WorkPhase.Walking -> "Arr\u00eat pr\u00e9vu \u00e0 " +
+                            DateTimeFormatter.ofPattern("HH:mm").withZone(WorkZone).format(session.deadline)
+                        WorkPhase.Checking -> "V\u00e9rification de votre pr\u00e9sence\u2026"
+                        WorkPhase.AtWork -> if (trackedTrip == null) "Au travail" else "Dans la zone de départ"
+                    }, style = MaterialTheme.typography.titleMedium)
+                    trackedTrip?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
             }
             OutlinedButton(onClick = onStop,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.35f)),

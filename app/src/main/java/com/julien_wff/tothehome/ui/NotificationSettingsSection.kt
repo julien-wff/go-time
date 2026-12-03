@@ -23,12 +23,13 @@ import com.julien_wff.tothehome.domain.WorkSession
 
 @Composable
 fun NotificationSettingsSection(controller: NotificationController, showAccessAction: Boolean = true,
-    activeSession: WorkSession? = null) {
+    activeSession: WorkSession? = null, tripId: String? = null, tripScoped: Boolean = false,
+    trackedTrip: String? = null) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         controller.reconcile()
-        if (granted) controller.setEnabled(true)
+        if (granted && (!tripScoped || tripId != null)) controller.setEnabled(true, tripId)
     }
     LaunchedEffect(state.ready) { if (state.ready) controller.reconcile() }
     val openSettings: (Boolean) -> Unit = { promotion ->
@@ -48,7 +49,7 @@ fun NotificationSettingsSection(controller: NotificationController, showAccessAc
             else if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else if (!controller.canNotify()) openSettings(false)
-            else controller.setEnabled(true)
+            else controller.setEnabled(true, tripId)
         },
         onSystemSettings = openSettings,
         onRetry = controller::load,
@@ -56,6 +57,8 @@ fun NotificationSettingsSection(controller: NotificationController, showAccessAc
         activeSession = activeSession,
         onStop = controller::stop,
         onLeaveByCountdown = controller::setLeaveByCountdownEnabled,
+        canStart = !tripScoped || tripId != null,
+        trackedTrip = trackedTrip,
     )
 }
 
@@ -69,6 +72,8 @@ internal fun NotificationSettingsContent(
     activeSession: WorkSession? = null,
     onStop: () -> Unit = {},
     onLeaveByCountdown: (Boolean) -> Unit = {},
+    canStart: Boolean = true,
+    trackedTrip: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val editable = state.ready && !state.saving
@@ -76,14 +81,22 @@ internal fun NotificationSettingsContent(
         SettingsHeading("Notifications")
         Spacer(Modifier.height(8.dp))
         if (activeSession != null) {
-            ActiveRoutineSession(activeSession, onStop)
+            ActiveRoutineSession(activeSession, trackedTrip, onStop)
+        } else if (trackedTrip != null && state.enabled) {
+            Surface(color = colors.primaryContainer, shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Suivi en cours", style = MaterialTheme.typography.titleMedium)
+                    Text(trackedTrip, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onStop) { Text("Arrêter le suivi") }
+                }
+            }
         } else {
             Row(Modifier.fillMaxWidth()
-                .toggleable(value = state.enabled, enabled = editable, role = Role.Switch, onValueChange = onEnabled)
+                .toggleable(value = state.enabled, enabled = editable && (canStart || state.enabled), role = Role.Switch, onValueChange = onEnabled)
                 .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Suivre les prochains départs", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.width(16.dp))
-                Switch(checked = state.enabled, onCheckedChange = null, enabled = editable)
+                Switch(checked = state.enabled, onCheckedChange = null, enabled = editable && (canStart || state.enabled))
             }
             if (state.ready && !state.allowed) {
                 if (showAccessAction) SettingsAccessAction("Notifications bloquées", "Autoriser les notifications", editable) {
@@ -103,7 +116,7 @@ internal fun NotificationSettingsContent(
             .padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Compte à rebours avant de partir", style = MaterialTheme.typography.bodyLarge)
-                Text("Au travail, afficher le temps avant de partir.",
+                Text("Dans la zone de départ, afficher le temps avant de partir.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.width(16.dp))

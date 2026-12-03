@@ -39,6 +39,11 @@ class DepartureNotificationService : Service() {
             lastPresentation = null
             ambient.value = !getSystemService(PowerManager::class.java).isInteractive
             presentationRevision.value++
+            if (intent?.action == Intent.ACTION_SCREEN_ON) scope.launch {
+                // Keyguard may still be transitioning when the display wakes.
+                delay(300)
+                presentationRevision.value++
+            }
             if (intent?.action == LocationManager.PROVIDERS_CHANGED_ACTION) app.routine.reconcile()
         }
     }
@@ -60,22 +65,23 @@ class DepartureNotificationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val at = intent?.getLongExtra("checkAt", 0)?.takeIf { it != 0L }?.let(Instant::ofEpochMilli)
+        val checkTrip = intent?.getStringExtra("checkTrip")
         if (intent?.action == DepartureNotifications.ACTION_STOP) {
             app.notifications.stop()
             stopSelf()
             return START_NOT_STICKY
         }
         if (lifecycle?.isActive == true) {
-            if (intent?.action == WorkRoutineController.CHECK) scope.launch { app.routine.checkpoint() }
+            if (at != null) scope.launch { app.routine.skipTripCheck(at) }
             if (app.notifications.state.value.enabled && app.routine.state.value.record.session != null) {
                 lifecycle?.cancel(); monitoring?.cancel(); monitoring = null
                 app.routine.clearSession()
             } else return START_STICKY
         }
-        val checking = intent?.action == WorkRoutineController.CHECK || intent?.action == WorkRoutineController.RESTORE
         startForeground(DepartureNotifications.NOTIFICATION_ID,
-            if (checking) renderer.checking() else renderer.build(
-                DepartureNotificationContent.from(app.departures.state.value, Instant.now()), ambient.value),
+            renderer.checking(automatic = intent?.action == WorkRoutineController.CHECK ||
+                intent?.action == WorkRoutineController.RESTORE),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         lifecycle = scope.launch {
             try {
@@ -84,17 +90,24 @@ class DepartureNotificationService : Service() {
                 notifications.state.first { it.ready && !it.saving || it.error != null }
                 routine.state.first { it.ready || it.error != null }
                 if (notifications.state.value.enabled) {
-                    if (intent?.action == WorkRoutineController.CHECK) routine.checkpoint()
+                    if (at != null) routine.skipTripCheck(at)
                     if (routine.state.value.record.session != null) routine.clearSession()
                     startDepartureUpdates()
                     awaitCancellation()
                 }
-                val session = if (intent?.action == WorkRoutineController.CHECK) routine.checkpoint()
-                    else routine.state.value.record.session
-                if (session == null || routine.missingAccess() != null) { stopSelf(); return@launch }
+                if (routine.missingAccess() != null) { stopSelf(); return@launch }
                 startForeground(DepartureNotifications.NOTIFICATION_ID, renderer.checking(),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-                runAutomatic(session)
+                val restored = routine.state.value.record.session
+                if (restored != null && at != null) routine.skipTripCheck(at)
+                val session = restored ?: if (intent?.action == WorkRoutineController.CHECK)
+                    routine.checkpointTrips(at, checkTrip) else null
+                if (session == null) { stopSelf(); return@launch }
+                val published = withTimeoutOrNull(5_000) {
+                    routine.state.first { it.record.session?.id == session.id || it.error != null }
+                }
+                if (published?.record?.session?.id != session.id) { stopSelf(); return@launch }
+                runAutomatic(session, confirmed = restored == null && (at != null || checkTrip != null))
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) {
                 app.routine.outcome("Suivi interrompu. Vérifiez la localisation et réessayez.")
@@ -105,7 +118,7 @@ class DepartureNotificationService : Service() {
         return START_STICKY
     }
 
-    private suspend fun runAutomatic(saved: WorkSession) {
+    private suspend fun runAutomatic(saved: WorkSession, confirmed: Boolean) {
         val routine = app.routine
         val locations = routine.locations
         var session = saved
@@ -116,16 +129,17 @@ class DepartureNotificationService : Service() {
         val remaining = session.remainingMillis(Instant.now(), SystemClock.elapsedRealtime(), routine.bootCount)
         if (remaining != null && remaining <= 0) { app.notifications.stop(); return }
         routine.scheduleExpiry(session)
-        var fix = locations.current(timeoutMillis = 10_000)
-        if (fix == null || locations.presence(fix, session.location) == WorkPresence.Uncertain)
+        var fix = if (confirmed) null else locations.current(timeoutMillis = 10_000)
+        if (!confirmed && (fix == null || locations.presence(fix, session.location) == WorkPresence.Uncertain))
             fix = locations.current(highAccuracy = true, timeoutMillis = 20_000,
                 maxAccuracyMeters = session.location.radiusMeters / 2f)
         if (session.remainingMillis(Instant.now(), SystemClock.elapsedRealtime(), routine.bootCount)?.let { it <= 0 } == true) {
             app.notifications.stop(); return
         }
-        val presence = fix?.let { locations.presence(it, session.location) } ?: WorkPresence.Uncertain
+        val presence = if (confirmed) WorkPresence.Inside else
+            fix?.let { locations.presence(it, session.location) } ?: WorkPresence.Uncertain
         if (session.phase == WorkPhase.Checking && presence != WorkPresence.Inside) {
-            routine.outcome(if (presence == WorkPresence.Outside) "Absent du travail lors de la vérification."
+            routine.outcome(if (presence == WorkPresence.Outside) "Absent de la zone de départ."
                 else "Position non confirmée : suivi ignoré aujourd'hui.")
             app.notifications.stop(); return
         }
@@ -138,7 +152,7 @@ class DepartureNotificationService : Service() {
             else -> session
         }
         if (!routine.changeSession(session)) { stopSelf(); return }
-        routine.outcome("Présence confirmée au travail.")
+        routine.outcome("Présence confirmée dans la zone de départ.")
         startDepartureUpdates()
         val confirmation = WorkExitConfirmation()
         var nextAccuracyBurst = 0L
@@ -191,17 +205,33 @@ class DepartureNotificationService : Service() {
             bootCount = app.routine.bootCount)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startDepartureUpdates() {
         if (monitoring?.isActive == true) return
         monitoring = scope.launch {
-            combine(app.departures.state, app.notifications.state, app.routine.state, ambient, presentationRevision) {
+            var presented = false
+            val route = combine(app.trips.library, app.notifications.state, app.routine.state) { library, manual, automatic ->
+                val id = if (manual.enabled) manual.tripId else automatic.record.session?.tripId
+                if (manual.enabled || automatic.record.session != null) {
+                    if (id == null) library.lastViewed else library.trip(id)
+                } else null
+            }.distinctUntilChangedBy { it?.let { trip -> trip.id to trip.journey } }
+            val boards = route.flatMapLatest { trip ->
+                if (trip == null) flowOf(null) else app.departures.observe(trip.journey).map { trip.id to it }
+            }
+            combine(boards, app.notifications.state, app.routine.state, ambient, presentationRevision) {
                 board, settings, routine, ambient, _ ->
                 val travelMinutes = routine.record.session?.takeIf {
                     settings.leaveByCountdownEnabled && it.phase == WorkPhase.AtWork
                 }?.travelMinutes
                 Pair(Triple(board, settings, ambient), travelMinutes)
             }.collectLatest { (presentationState, travelMinutes) ->
-                val (board, settings, ambient) = presentationState
+                val (trackedBoard, settings, ambient) = presentationState
+                if (trackedBoard == null) { stopSelf(); return@collectLatest }
+                val (tripId, board) = trackedBoard
+                if (!presented && board.refreshing && board.updatedAt == null && board.error == null) {
+                    return@collectLatest
+                }
                 while (currentCoroutineContext().isActive) {
                     val automatic = app.routine.state.value.record.session != null
                     if ((!settings.enabled && !automatic) || !app.notifications.canNotify()) {
@@ -212,18 +242,26 @@ class DepartureNotificationService : Service() {
                     val remaining = app.routine.state.value.record.session?.remainingMillis(now,
                         SystemClock.elapsedRealtime(), app.routine.bootCount)
                     if (remaining != null && remaining <= 0) { app.notifications.stop(); return@collectLatest }
-                    app.departures.refresh()
+                    app.departures.refresh(board.journey)
                     var content = DepartureNotificationContent.from(board, now, travelMinutes)
                     if (automatic && lastLocationElapsed != 0L && SystemClock.elapsedRealtime() - lastLocationElapsed > 120_000) {
                         content = content.copy(message = listOfNotNull(content.message,
                             "Position indisponible · Vérification de la sortie en attente").joinToString("\n"))
                     }
-                    val locked = keyguard.isKeyguardLocked
+                    val locked = ambient || keyguard.isKeyguardLocked
                     val presentation = Triple(content, ambient, locked)
                     if (presentation != lastPresentation) {
                         try {
-                            getSystemService(NotificationManager::class.java).notify(
-                                DepartureNotifications.NOTIFICATION_ID, renderer.build(content, ambient, locked))
+                            val notification = renderer.build(content, ambient, locked, tripId)
+                            if (presented) {
+                                getSystemService(NotificationManager::class.java)
+                                    .notify(DepartureNotifications.NOTIFICATION_ID, notification)
+                            } else {
+                                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                                    (if (automatic) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+                                startForeground(DepartureNotifications.NOTIFICATION_ID, notification, type)
+                                presented = true
+                            }
                             lastPresentation = presentation
                         } catch (_: SecurityException) { app.notifications.stop(); return@collectLatest }
                     }

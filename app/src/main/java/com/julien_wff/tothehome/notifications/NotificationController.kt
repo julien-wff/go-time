@@ -24,6 +24,7 @@ data class NotificationSettingsState(
     val promotionAllowed: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
+    val tripId: String? = null,
 )
 
 class NotificationController @JvmOverloads constructor(
@@ -51,6 +52,7 @@ class NotificationController @JvmOverloads constructor(
                     mutableState.value = mutableState.value.copy(
                         ready = true, enabled = if (pendingSaves == 0) saved.isEnabled(bootCount) else mutableState.value.enabled,
                         leaveByCountdownEnabled = saved.leaveByCountdownEnabled,
+                        tripId = saved.tripId,
                         allowed = canNotify(), promotionAllowed = manager.canPostPromotedNotifications(),
                         error = if (mutableState.value.ready) mutableState.value.error else null,
                     )
@@ -78,7 +80,7 @@ class NotificationController @JvmOverloads constructor(
         }
     }
 
-    fun setEnabled(enabled: Boolean) {
+    fun setEnabled(enabled: Boolean, tripId: String? = null) {
         if (!mutableState.value.ready || mutableState.value.saving) return
         if (!enabled) {
             stop()
@@ -90,9 +92,10 @@ class NotificationController @JvmOverloads constructor(
         }
         val generation = ++sessionGeneration
         save {
-            preferences.setEnabledBootCount(bootCount)
+            if (tripId == null) preferences.setEnabledBootCount(bootCount)
+            else preferences.setTrackedTrip(bootCount, tripId)
             if (generation != sessionGeneration) return@save
-            mutableState.value = mutableState.value.copy(enabled = true)
+            mutableState.value = mutableState.value.copy(enabled = true, tripId = tripId)
             startService()
         }
     }
@@ -107,7 +110,7 @@ class NotificationController @JvmOverloads constructor(
         sessionGeneration++
         onStopped()
         stopService()
-        mutableState.value = mutableState.value.copy(enabled = false)
+        mutableState.value = mutableState.value.copy(enabled = false, tripId = null)
         save { preferences.setEnabledBootCount(null) }
     }
 
