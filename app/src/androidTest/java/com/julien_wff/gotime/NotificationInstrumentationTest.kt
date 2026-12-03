@@ -56,6 +56,8 @@ class NotificationInstrumentationTest {
         val state = fixture(now)
         val content = DepartureNotificationContent.from(state, now)
         val native = renderer.build(content, locked = false)
+        assertEquals(Notification.CATEGORY_SERVICE, renderer.checking().category)
+        assertEquals(Notification.CATEGORY_STATUS, native.category)
         assertTrue(native.hasPromotableCharacteristics())
         assertNull(native.contentView)
         assertNull(native.bigContentView)

@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Go Time</string>
+    <string name="app_description">Consultez les prochains départs de vos trajets en Île-de-France et suivez-les en direct.</string>
+    <string name="departure_monitoring_name">Suivi des départs</string>
+    <string name="departure_monitoring_description">Prochains départs et compte à rebours du trajet suivi</string>
     <string name="notification_stop">Arrêter</string>
 </resources>

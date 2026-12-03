@@ -34,8 +34,9 @@ class DepartureNotifications(private val context: Context) {
     }
 
     fun createChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Suivi des départs", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Prochains départs et compte à rebours du trajet suivi"
+        val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.departure_monitoring_name),
+            NotificationManager.IMPORTANCE_LOW).apply {
+            description = context.getString(R.string.departure_monitoring_description)
             setSound(null, null)
             enableVibration(false)
         }
@@ -48,7 +49,9 @@ class DepartureNotifications(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_departure_notification)
-            .setContentTitle(if (automatic) "Vérification de la zone de départ" else "Suivi des départs")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setContentTitle(if (automatic) "Vérification de la zone de départ"
+                else context.getString(R.string.departure_monitoring_name))
             .setContentText(if (automatic) "Recherche de votre position…" else "Chargement des horaires…")
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
@@ -69,6 +72,7 @@ class DepartureNotifications(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(if (content.leaveByCountdown) R.drawable.ic_leave_notification else R.drawable.ic_departure_notification)
+            .setCategory(Notification.CATEGORY_STATUS)
             .setContentTitle(content.title)
             .setContentText(content.route)
             .setContentIntent(open)
