@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -186,17 +187,38 @@ class DeparturesTest {
         compose.onNodeWithText("18:04").assertExists()
     }
 
-    @Test fun refreshCountdownUpdatesAndShowsRefreshOnlyWhenReady() {
+    @Test fun stationHeadingUsesTheThemeForegroundInLightAndDarkMode() {
+        val dark = mutableStateOf(false)
+        val state = DeparturesState(updatedAt = now)
+        var foreground = 0
+        compose.setContent {
+            GoTimeTheme(darkTheme = dark.value) {
+                foreground = MaterialTheme.colorScheme.onBackground.toArgb()
+                DeparturesScreen(state, now, {})
+            }
+        }
+        for (darkTheme in listOf(false, true)) {
+            compose.runOnIdle { dark.value = darkTheme }
+            val heading = compose.onNodeWithText(state.journey.stop.stationName).captureToImage().asAndroidBitmap()
+            val pixels = IntArray(heading.width * heading.height)
+            heading.getPixels(pixels, 0, heading.width, 0, 0, heading.width, heading.height)
+            assertTrue("Heading foreground in dark mode = $darkTheme", foreground in pixels)
+        }
+    }
+
+    @Test fun pullDownRefreshesWith59SecondsRemaining() {
         val currentTime = mutableStateOf(now)
+        var pulls = 0
         val state = DeparturesState(updatedAt = now, nextRefreshAt = now.plusSeconds(60))
-        compose.setContent { GoTimeTheme { DeparturesScreen(state, currentTime.value, {}) } }
+        compose.setContent { GoTimeTheme { DeparturesScreen(state, currentTime.value, { pulls++ }) } }
         compose.onNodeWithText("Actualisation dans 60 s").assertIsDisplayed()
         compose.onNodeWithText("Actualiser").assertDoesNotExist()
         compose.runOnIdle { currentTime.value = now.plusSeconds(1) }
         compose.onNodeWithText("Actualisation dans 59 s").assertIsDisplayed()
-        compose.runOnIdle { currentTime.value = now.plusSeconds(60) }
+        compose.onRoot().performTouchInput { swipeDown() }
+        compose.runOnIdle { assertEquals(1, pulls); currentTime.value = now.plusSeconds(60) }
         compose.onNodeWithText("Actualisation automatique").assertIsDisplayed()
-        compose.onNodeWithText("Actualiser").assertIsEnabled()
+        compose.onNodeWithText("Actualiser").assertDoesNotExist()
     }
 
     @Test fun boardOmitsCityAndAttributionAndRefreshWhileLoading() {

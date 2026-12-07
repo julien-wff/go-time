@@ -18,6 +18,6 @@ class DeparturesViewModel(
 ) : ViewModel() {
     private val monitor = shared ?: DeparturesMonitor(requireNotNull(repository), journeys, viewModelScope, now)
     val state = monitor.state
-    fun refresh() = monitor.refresh()
+    fun refresh(force: Boolean = false) = monitor.refresh(force)
     fun retrySettings() = monitor.retrySettings()
 }

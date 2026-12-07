@@ -48,26 +48,26 @@ class DeparturesMonitor(
         return boards.getOrPut(key) { RouteBoard(journey) }
     }
 
-    fun observe(journey: Journey): Flow<DepartureBoardState> = flow {
+    fun observe(journey: Journey, refreshOnStart: Boolean = false): Flow<DepartureBoardState> = flow {
         val board = board(journey)
         board.users++
         try {
-            refresh(journey)
+            refresh(journey, force = refreshOnStart)
             board.state.collect { emit(it.copy(journey = journey)) }
         } finally {
             board.users--
             if (board.users == 0 && board.state.value.refreshing) {
                 board.job?.cancel()
-                board.state.value = board.state.value.copy(refreshing = false)
+                board.state.value = board.state.value.copy(refreshing = false, nextRefreshAt = null)
             }
         }
     }
 
-    fun refresh(journey: Journey) {
+    fun refresh(journey: Journey, force: Boolean = false) {
         val board = board(journey)
         val current = board.state.value
         val attempt = now()
-        if (current.refreshing || current.nextRefreshAt?.isAfter(attempt) == true) return
+        if (current.refreshing || !force && current.nextRefreshAt?.isAfter(attempt) == true) return
         board.state.value = current.copy(refreshing = true, nextRefreshAt = attempt.plusSeconds(60))
         board.job = scope.launch {
             val result = fetch(current)
@@ -109,14 +109,14 @@ class DeparturesMonitor(
         }
     }
 
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
         val current = mutableState.value
         if (routeScoped) {
-            if (current.ready) refresh(current.journey)
+            if (current.ready) refresh(current.journey, force)
             return
         }
         if (!current.ready || current.refreshing) return
-        if (lastAttempt?.plusSeconds(60)?.isAfter(now()) == true) return
+        if (!force && lastAttempt?.plusSeconds(60)?.isAfter(now()) == true) return
         lastAttempt = now()
         val requestGeneration = generation
         mutableState.value = current.copy(refreshing = true, nextRefreshAt = lastAttempt?.plusSeconds(60))

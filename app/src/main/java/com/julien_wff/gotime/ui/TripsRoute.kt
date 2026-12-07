@@ -316,7 +316,7 @@ private fun TripRow(trip: SavedTrip, active: Boolean? = null, onClick: () -> Uni
 private fun TripBoard(monitor: DeparturesMonitor, journey: Journey, locating: Boolean, onSettings: () -> Unit, onTrips: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val flow = remember(monitor, journey, locating) {
-        if (locating) emptyFlow() else monitor.observe(journey)
+        if (locating) emptyFlow() else monitor.observe(journey, refreshOnStart = true)
     }
     val loading = DepartureBoardState(journey = journey, refreshing = true)
     val board by key(journey, locating) { flow.collectAsStateWithLifecycle(loading) }
@@ -325,12 +325,12 @@ private fun TripBoard(monitor: DeparturesMonitor, journey: Journey, locating: Bo
         if (!locating) owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 now = Instant.now()
-                monitor.refresh(journey)
                 delay(1_000)
+                monitor.refresh(journey)
             }
         }
     }
-    DeparturesScreen(board, now, { if (!locating) monitor.refresh(journey) }, onSettings, onTrips)
+    DeparturesScreen(board, now, { if (!locating) monitor.refresh(journey, force = true) }, onSettings, onTrips)
 }
 
 @Composable

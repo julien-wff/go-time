@@ -29,7 +29,7 @@ class JourneyViewModelsTest {
     private val dispatcher = StandardTestDispatcher()
     private val models = ViewModelStore()
     private val bus = TransitLine("line:IDFM:C00042", "STIF:Line::C00042:", "42", "42", "Bus", "RATP")
-    private val stop = TransitStop("stop_area:IDFM:70001", "Châtelet", "STIF:StopArea:SP:70001:")
+    private val stop = TransitStop("stop_area:IDFM:70001", "ChÃ¢telet", "STIF:StopArea:SP:70001:")
     private val direction = TransitDirection("stop_area:IDFM:70002", "Gare de Lyon", setOf("STIF:StopArea:SP:70002:"))
     private val busJourney get() = Journey(bus, stop, direction)
 
@@ -178,9 +178,23 @@ class JourneyViewModelsTest {
         assertEquals(listOf(busJourney, Journey.Default, Journey.Default), requested)
     }
 
+    @Test fun reopeningDuringFirstLoadImmediatelyRetriesTheCancelledRequest() = runTest(dispatcher) {
+        var requests = 0
+        val monitor = DeparturesMonitor(DeparturesRepository {
+            if (++requests == 1) awaitCancellation()
+            emptyList()
+        }, scope = backgroundScope, routeScoped = true)
+        val first = backgroundScope.launch { monitor.observe(busJourney).collect {} }
+        runCurrent()
+        first.cancelAndJoin()
+        backgroundScope.launch { monitor.observe(busJourney).collect {} }
+        runCurrent()
+        assertEquals(2, requests)
+    }
+
     @Test fun theBoardAndLiveTrackingShareRequestsOnlyWhenTheirRoutesMatch() = runTest(dispatcher) {
         val requests = mutableListOf<Journey>()
-        val instant = Instant.parse("2026-11-18T17:00:00Z")
+        var instant = Instant.parse("2026-11-18T17:00:00Z")
         val monitor = DeparturesMonitor(DeparturesRepository { requests += it; emptyList() },
             scope = backgroundScope, now = { instant }, routeScoped = true)
         val tracked = backgroundScope.launch { monitor.observe(Journey.Default).collect {} }
@@ -193,6 +207,11 @@ class JourneyViewModelsTest {
         monitor.refresh(Journey.Default)
         runCurrent()
         assertEquals(listOf(Journey.Default, busJourney), requests)
+        instant = instant.plusSeconds(1)
+        monitor.refresh(Journey.Default, force = true)
+        runCurrent()
+        assertEquals(listOf(Journey.Default, busJourney, Journey.Default), requests)
+        assertEquals(instant.plusSeconds(60), monitor.state.value.nextRefreshAt)
         assertTrue(tracked.isActive)
     }
 

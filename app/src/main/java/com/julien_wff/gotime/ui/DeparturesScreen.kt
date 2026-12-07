@@ -1,11 +1,13 @@
 ﻿package com.julien_wff.gotime.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +53,11 @@ fun DeparturesRoute(model: DeparturesViewModel, onSettings: () -> Unit = {}) {
     LaunchedEffect(owner, model, state.ready) {
         if (!state.ready) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            model.refresh(force = true)
             while (true) {
                 now = Instant.now()
-                model.refresh()
                 delay(1_000)
+                model.refresh()
             }
         }
     }
@@ -72,9 +75,10 @@ fun DeparturesRoute(model: DeparturesViewModel, onSettings: () -> Unit = {}) {
                 }
             }
         }
-    } else DeparturesScreen(state, now, model::refresh, onSettings)
+    } else DeparturesScreen(state, now, { model.refresh(force = true) }, onSettings)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit, onSettings: () -> Unit = {},
     onTrips: (() -> Unit)? = null) {
@@ -84,130 +88,130 @@ fun DeparturesScreen(state: DeparturesState, now: Instant, onRefresh: () -> Unit
     val next = rows.firstOrNull { !it.cancelled }
     val following = rows.filter { it.id != next?.id }
     val coolingDown = state.nextRefreshAt?.isAfter(now) == true
-    Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            item {
-                Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
-                    if (onTrips != null) {
-                        Box(Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Changer de trajet", role = Role.Button,
-                                onClick = onTrips).padding(vertical = 4.dp)) {
-                                Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
-                                    fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
-                                    style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
-                                    modifier = Modifier.padding(end = 48.dp).semantics { heading() })
-                                Spacer(Modifier.height(12.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    LineBadge(journey.line)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text("Vers ${journey.direction.name}", style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.weight(1f))
-                                    Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
-                                        Surface(shape = MaterialTheme.shapes.small,
-                                            color = colors.surfaceVariant, contentColor = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(32.dp)) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(painterResource(R.drawable.ic_swap_trips), null)
+    CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
+        PullToRefreshBox(isRefreshing = state.refreshing && state.updatedAt != null, onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item {
+                    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                        if (onTrips != null) {
+                            Box(Modifier.fillMaxWidth()) {
+                                Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Changer de trajet", role = Role.Button,
+                                    onClick = onTrips).padding(vertical = 4.dp)) {
+                                    Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
+                                        fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
+                                        style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
+                                        modifier = Modifier.padding(end = 48.dp).semantics { heading() })
+                                    Spacer(Modifier.height(12.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        LineBadge(journey.line)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text("Vers ${journey.direction.name}", style = MaterialTheme.typography.bodyLarge,
+                                            modifier = Modifier.weight(1f))
+                                        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                                            Surface(shape = MaterialTheme.shapes.small,
+                                                color = colors.surfaceVariant, contentColor = colors.onSurfaceVariant,
+                                                modifier = Modifier.size(32.dp)) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(painterResource(R.drawable.ic_swap_trips), null)
+                                                }
                                             }
                                         }
                                     }
                                 }
+                                IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd)) {
+                                    Icon(painterResource(R.drawable.ic_settings), "Paramètres")
+                                }
                             }
-                            IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd)) {
-                                Icon(painterResource(R.drawable.ic_settings), "Paramètres")
+                        } else {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
+                                fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
+                                modifier = Modifier.weight(1f).semantics { heading() })
+                            IconButton(onClick = onSettings) {
+                                Icon(painterResource(R.drawable.ic_settings), contentDescription = "Paramètres")
                             }
                         }
-                    } else {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(journey.stop.stationName, fontSize = 29.sp, lineHeight = 34.sp,
-                            fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
-                            modifier = Modifier.weight(1f).semantics { heading() })
-                        IconButton(onClick = onSettings) {
-                            Icon(painterResource(R.drawable.ic_settings), contentDescription = "Paramètres")
+                        Spacer(Modifier.height(16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LineBadge(journey.line)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("Direction", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Text(journey.direction.name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                        }
+                        Spacer(Modifier.height(24.dp))
+                        HorizontalDivider(color = colors.outlineVariant)
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Prochains départs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                            Text(DateLabel.format(now).replaceFirstChar { it.titlecase(Locale.FRANCE) }, fontSize = 12.sp, color = colors.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+                if (state.error != null) item {
+                    Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = colors.errorContainer, shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("Horaires indisponibles", fontWeight = FontWeight.SemiBold, color = colors.onErrorContainer)
+                            Spacer(Modifier.height(4.dp))
+                            Text(state.error, color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                            if (rows.isNotEmpty()) Text("Dernières données conservées ci-dessous.", color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LineBadge(journey.line)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("Direction", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            Text(journey.direction.name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                        }
+                }
+                if (next != null) item {
+                    NextDeparture(next, now, state.error != null, journey)
+                    Spacer(Modifier.height(24.dp))
+                }
+                if (state.refreshing && state.updatedAt == null) item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.height(18.dp))
+                        Text("Recherche des prochains départs…", color = colors.onSurfaceVariant)
                     }
+                } else if (state.updatedAt == null && state.error == null && coolingDown) item {
+                    Text("Chargement du trajet dans ${ceil(Duration.between(now, state.nextRefreshAt).toMillis() / 1000.0).toLong().coerceAtMost(60)} s",
+                        Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
+                } else if (rows.isEmpty() && state.error == null) item {
+                    Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.surface) {
+                        Column(Modifier.padding(24.dp)) {
+                            Text("Aucun départ annoncé", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(10.dp))
+                            Text("Aucun départ vers ${journey.direction.name} dans les données reçues. Les données temps réel ne couvrent pas tous les arrêts.", color = colors.onSurfaceVariant)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Cela ne signifie pas que la ligne est à l’arrêt.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
                     }
                     Spacer(Modifier.height(24.dp))
-                    HorizontalDivider(color = colors.outlineVariant)
-                    Spacer(Modifier.height(12.dp))
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Prochains départs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                        Text(DateLabel.format(now).replaceFirstChar { it.titlecase(Locale.FRANCE) }, fontSize = 12.sp, color = colors.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(12.dp))
                 }
-            }
-            if (state.error != null) item {
-                Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), color = colors.errorContainer, shape = RoundedCornerShape(12.dp)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Horaires indisponibles", fontWeight = FontWeight.SemiBold, color = colors.onErrorContainer)
-                        Spacer(Modifier.height(4.dp))
-                        Text(state.error, color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                        if (rows.isNotEmpty()) Text("Dernières données conservées ci-dessous.", color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                    }
+                if (following.isNotEmpty()) item {
+                    Text("Autres départs", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(16.dp))
-            }
-            if (next != null) item {
-                NextDeparture(next, now, state.error != null, journey)
-                Spacer(Modifier.height(24.dp))
-            }
-            if (state.refreshing && state.updatedAt == null) item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.height(18.dp))
-                    Text("Recherche des prochains départs…", color = colors.onSurfaceVariant)
+                itemsIndexed(following, key = { _, train -> train.id }) { _, train ->
+                    DepartureRow(train, now, state.error != null, journey)
                 }
-            } else if (state.updatedAt == null && state.error == null && coolingDown) item {
-                Text("Chargement du trajet dans ${ceil(Duration.between(now, state.nextRefreshAt).toMillis() / 1000.0).toLong()} s",
-                    Modifier.padding(vertical = 32.dp), color = colors.onSurfaceVariant)
-            } else if (rows.isEmpty() && state.error == null) item {
-                Surface(Modifier.widthIn(max = 600.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = colors.surface) {
-                    Column(Modifier.padding(24.dp)) {
-                        Text("Aucun départ annoncé", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(10.dp))
-                        Text("Aucun départ vers ${journey.direction.name} dans les données reçues. Les données temps réel ne couvrent pas tous les arrêts.", color = colors.onSurfaceVariant)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Cela ne signifie pas que la ligne est à l’arrêt.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-            if (following.isNotEmpty()) item {
-                Text("Autres départs", Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(bottom = 4.dp),
-                    style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-            }
-            itemsIndexed(following, key = { _, train -> train.id }) { _, train ->
-                DepartureRow(train, now, state.error != null, journey)
-            }
-            item {
-                Spacer(Modifier.height(24.dp))
-                Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (state.refreshing) "Actualisation…" else state.updatedAt?.let { "Mis à jour à ${FullClock.format(it)}" } ?: "En attente des horaires",
-                                style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                            Text(if (coolingDown && !state.refreshing) {
-                                val seconds = ceil(Duration.between(now, state.nextRefreshAt).toMillis() / 1000.0).toLong()
-                                if (state.error != null) "Nouvel essai dans $seconds s" else "Actualisation dans $seconds s"
-                            } else "Actualisation automatique", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        }
-                        if (!state.refreshing && !coolingDown) {
-                            TextButton(onClick = onRefresh) { Text("Actualiser") }
+                item {
+                    Spacer(Modifier.height(24.dp))
+                    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (state.refreshing) "Actualisation…" else state.updatedAt?.let { "Mis à jour à ${FullClock.format(it)}" } ?: "En attente des horaires",
+                                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                Text(if (coolingDown && !state.refreshing) {
+                                    val seconds = ceil(Duration.between(now, state.nextRefreshAt).toMillis() / 1000.0).toLong().coerceAtMost(60)
+                                    if (state.error != null) "Nouvel essai dans $seconds s" else "Actualisation dans $seconds s"
+                                } else "Actualisation automatique", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
                         }
                     }
                 }
