@@ -154,42 +154,90 @@ class DepartureNotificationService : Service() {
         if (!routine.changeSession(session)) { stopSelf(); return }
         routine.outcome("Présence confirmée dans la zone de départ.")
         startDepartureUpdates()
+        monitorZone(session, fix)
+    }
+
+    private sealed interface ZoneEvent {
+        data class Fix(val location: Location) : ZoneEvent
+        data class Motion(val elapsedMillis: Long) : ZoneEvent
+        data object LocationUpdatesEnded : ZoneEvent
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun monitorZone(initial: WorkSession, initialFix: Location?) {
+        val routine = app.routine
+        val locations = routine.locations
+        val zone = initial.location
+        var session = initial
         val confirmation = WorkExitConfirmation()
-        var nextAccuracyBurst = 0L
-        locations.updates().collect { location ->
+        val checks = WorkExitChecks(zone.radiusMeters)
+        val atWork = MutableStateFlow(session.phase == WorkPhase.AtWork)
+        var enteredAt = SystemClock.elapsedRealtime()
+        var lastFixNanos = Long.MIN_VALUE
+
+        fun observe(location: Location): WorkPresence? {
+            if (location.elapsedRealtimeNanos <= lastFixNanos) return null
+            lastFixNanos = location.elapsedRealtimeNanos
             lastLocationElapsed = SystemClock.elapsedRealtime()
-            if (session.remainingMillis(Instant.now(), SystemClock.elapsedRealtime(), routine.bootCount)?.let { it <= 0 } == true) {
+            val presence = locations.presence(location, zone)
+            checks.recordLocation(location.elapsedRealtimeNanos / 1_000_000,
+                if (presence == WorkPresence.Inside) locations.distance(location, zone) + location.accuracy else null)
+            return presence
+        }
+
+        initialFix?.let(::observe)
+        val fixes = locations.updates().map<Location, ZoneEvent> { ZoneEvent.Fix(it) }
+            .onCompletion { cause -> if (cause == null) emit(ZoneEvent.LocationUpdatesEnded) }
+        val motion = atWork.flatMapLatest { inside ->
+            if (inside) app.workMotion.updates().map { ZoneEvent.Motion(it) } else emptyFlow()
+        }
+        merge(fixes, motion).takeWhile { it != ZoneEvent.LocationUpdatesEnded }.collect { event ->
+            val now = SystemClock.elapsedRealtime()
+            if (session.remainingMillis(Instant.now(), now, routine.bootCount)?.let { it <= 0 } == true) {
                 app.notifications.stop(); throw CancellationException("Walk timer expired")
             }
             if (routine.missingAccess() != null || routine.state.value.record.session == null) {
                 app.notifications.stop(); throw CancellationException("Automatic monitoring stopped")
             }
-            when (val currentPresence = locations.presence(location, session.location)) {
-                WorkPresence.Inside -> {
-                    confirmation.accept(currentPresence, sampleTime(location))
-                    if (session.phase == WorkPhase.Walking) {
+            var exitedAt: Instant? = null
+            var outside = false
+            when (event) {
+                is ZoneEvent.Motion -> {
+                    if (!atWork.value || event.elapsedMillis !in enteredAt..now) return@collect
+                    checks.recordMotion(event.elapsedMillis)
+                }
+                is ZoneEvent.Fix -> {
+                    val presence = observe(event.location) ?: return@collect
+                    exitedAt = confirmation.accept(presence, sampleTime(event.location))
+                    if (!atWork.value) {
+                        if (presence != WorkPresence.Inside) return@collect
                         session = session.copy(phase = WorkPhase.AtWork, exitAt = null, deadline = null, deadlineElapsed = null)
                         if (!routine.changeSession(session)) { stopSelf(); return@collect }
+                        enteredAt = SystemClock.elapsedRealtime()
+                        checks.clearMotion()
+                        atWork.value = true
+                        return@collect
+                    }
+                    outside = presence == WorkPresence.Outside
+                }
+                ZoneEvent.LocationUpdatesEnded -> return@collect
+            }
+            if (exitedAt == null) checks.startCheck(now, outside)?.let { check ->
+                val startedNanos = SystemClock.elapsedRealtimeNanos()
+                withTimeoutOrNull(check.durationMillis) {
+                    locations.updates(highAccuracy = true).firstOrNull { precise ->
+                        if (precise.elapsedRealtimeNanos < startedNanos) return@firstOrNull false
+                        val presence = observe(precise) ?: return@firstOrNull false
+                        exitedAt = confirmation.accept(presence, sampleTime(precise))
+                        exitedAt != null || (presence == WorkPresence.Inside &&
+                            (check == WorkAccuracyCheck.Outside || checks.isComfortablyInside(SystemClock.elapsedRealtime())))
                     }
                 }
-                WorkPresence.Outside -> if (session.phase == WorkPhase.AtWork) {
-                    var exitedAt = confirmation.accept(currentPresence, sampleTime(location))
-                    if (exitedAt == null && SystemClock.elapsedRealtime() >= nextAccuracyBurst) withTimeoutOrNull(30_000) {
-                        // A poor signal must not turn bounded confirmation bursts into continuous GPS.
-                        nextAccuracyBurst = SystemClock.elapsedRealtime() + 120_000
-                        locations.updates(highAccuracy = true).first { precise ->
-                            lastLocationElapsed = SystemClock.elapsedRealtime()
-                            val precisePresence = locations.presence(precise, session.location)
-                            exitedAt = confirmation.accept(precisePresence, sampleTime(precise))
-                            precisePresence == WorkPresence.Inside || exitedAt != null
-                        }
-                    }
-                    exitedAt?.let {
-                        session = walking(session, it)
-                        if (!routine.changeSession(session)) stopSelf()
-                    }
-                }
-                WorkPresence.Uncertain -> confirmation.accept(currentPresence, sampleTime(location))
+            }
+            exitedAt?.let {
+                atWork.value = false
+                session = walking(session, it)
+                if (!routine.changeSession(session)) stopSelf()
             }
         }
         app.notifications.stop()

@@ -67,6 +67,49 @@ class WorkRoutineTest {
         assertEquals(WorkPresence.Outside, workPresence(90f, 10f, 25))
     }
 
+    @Test fun sustainedIndoorMotionStillAllowsAZoneExitCheckAtTheBoundary() {
+        val checks = WorkExitChecks(radiusMeters = 150)
+        val exit = WorkExitConfirmation()
+        for (elapsed in 0L until 600_000L step 30_000L) {
+            checks.recordLocation(elapsed, insideDistanceWithAccuracy = 100f)
+            checks.recordMotion(elapsed)
+            assertNull(checks.startCheck(elapsed, outside = false))
+            assertNull(exit.accept(WorkPresence.Inside, now.plusMillis(elapsed)))
+        }
+        checks.recordLocation(600_000L, insideDistanceWithAccuracy = 140f)
+        assertEquals(WorkAccuracyCheck.Motion, checks.startCheck(600_000L, outside = false))
+        val firstOutside = now.plusSeconds(603)
+        assertNull(exit.accept(workPresence(230f, 20f, 150), firstOutside))
+        assertEquals(firstOutside, exit.accept(workPresence(250f, 20f, 150), firstOutside.plusSeconds(15)))
+    }
+
+    @Test fun motionCanCheckAStaleFixAndCanRetryAtTheNextCooldown() {
+        val checks = WorkExitChecks(radiusMeters = 150)
+        checks.recordLocation(0L, insideDistanceWithAccuracy = 100f)
+        checks.recordMotion(44_999L)
+        assertNull(checks.startCheck(44_999L, outside = false))
+        assertEquals(WorkAccuracyCheck.Motion, checks.startCheck(45_000L, outside = false))
+        assertNull(checks.startCheck(45_000L, outside = true))
+        checks.recordMotion(130_000L)
+        assertNull(checks.startCheck(134_999L, outside = false))
+        assertEquals(WorkAccuracyCheck.Motion, checks.startCheck(135_000L, outside = false))
+        checks.clearMotion()
+        assertNull(checks.startCheck(225_000L, outside = false))
+        assertEquals(WorkAccuracyCheck.Outside, checks.startCheck(255_000L, outside = true))
+    }
+
+    @Test fun oldOrUnavailableMotionLeavesTheLocationOnlyCooldownInPlace() {
+        val checks = WorkExitChecks(radiusMeters = 25)
+        checks.recordMotion(0L)
+        assertNull(checks.startCheck(90_001L, outside = false))
+        assertEquals(WorkAccuracyCheck.Outside, checks.startCheck(90_001L, outside = true))
+        assertNull(checks.startCheck(210_000L, outside = true))
+        assertEquals(WorkAccuracyCheck.Outside, checks.startCheck(210_001L, outside = true))
+        checks.recordMotion(330_001L)
+        checks.recordLocation(330_001L, insideDistanceWithAccuracy = 18f)
+        assertNull(checks.startCheck(330_001L, outside = false))
+    }
+
     @Test fun onlyGoogleDerivedCoordinatesNeedPeriodicRefresh() {
         assertFalse(work.expired(now.plusSeconds(100 * 86400L)))
         val google = work.copy(placeId = "a-place", fetchedAt = now)

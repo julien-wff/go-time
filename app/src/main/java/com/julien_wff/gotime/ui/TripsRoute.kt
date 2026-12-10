@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,6 +35,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.julien_wff.gotime.R
 import com.julien_wff.gotime.GoTimeApplication
 import com.julien_wff.gotime.data.DeparturesMonitor
+import com.julien_wff.gotime.data.WorkMotionProvider
 import com.julien_wff.gotime.domain.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -377,6 +380,7 @@ private fun TripFields(app: GoTimeApplication, editor: SettingsViewModel, draft:
                 }
                 saved.outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
+            if (access == null) WalkingPermissionAction(app.workMotion)
         }
     }
     if (saved != null) TextButton(onClick = onDelete, enabled = !draft.saving,
@@ -416,6 +420,30 @@ private fun WeekdaySelector(days: Set<DayOfWeek>, enabled: Boolean, onDay: (DayO
             }
         }
     }
+}
+
+@Composable
+private fun WalkingPermissionAction(motion: WorkMotionProvider) {
+    val available = remember(motion) { motion.walkingFallbackAvailable }
+    if (!available) return
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { motion.refreshPermission() }
+    val granted by motion.walkingPermission.collectAsStateWithLifecycle()
+    if (granted) return
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val permission = Manifest.permission.ACTIVITY_RECOGNITION
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { motion.refreshPermission() }
+    Text("L’activité physique aide à détecter plus vite la sortie de la zone.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TextButton(onClick = {
+        if (asked && activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } != true) {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+        } else {
+            asked = true
+            grant.launch(permission)
+        }
+    }) { Text("Autoriser l’activité physique") }
 }
 
 @Composable

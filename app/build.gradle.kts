@@ -63,6 +63,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.google.maps)
+    implementation(libs.google.location)
     implementation(libs.google.places)
     implementation(libs.google.material)
     testImplementation(libs.junit)

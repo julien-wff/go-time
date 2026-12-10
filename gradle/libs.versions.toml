@@ -11,6 +11,7 @@ composeBom = "2026.12.00"
 
 datastore = "1.3.0"
 maps = "20.1.0"
+playServicesLocation = "21.4.0"
 places = "6.1.0"
 material = "1.14.0"
 coroutines = "1.11.0"
@@ -38,6 +39,7 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 
 google-maps = { group = "com.google.android.gms", name = "play-services-maps", version.ref = "maps" }
+google-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
 google-places = { group = "com.google.android.libraries.places", name = "places", version.ref = "places" }
 
