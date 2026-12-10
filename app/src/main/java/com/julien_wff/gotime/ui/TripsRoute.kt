@@ -170,6 +170,7 @@ fun TripsRoute(app: GoTimeApplication, editor: SettingsViewModel, foreground: In
             "edit" -> if (editing.picker != null) editor.closePicker()
                 else if (!editing.saving) { editor.close(); page = returnPage }
             "trips" -> page = listBack
+            "apiUsage" -> page = "settings"
             else -> page = "board"
         }
     }
@@ -218,7 +219,18 @@ fun TripsRoute(app: GoTimeApplication, editor: SettingsViewModel, foreground: In
                                 it.name.ifBlank { it.route }
                             })
                     }
+                    item {
+                        SettingsDivider()
+                        SettingsRow("Consommation des API") { page = "apiUsage" }
+                    }
                 }
+            }
+            page == "apiUsage" -> TripPage("Consommation des API", ::back) {
+                val usage by app.apiUsage.state.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) {
+                    app.apiUsage.refresh(selected?.journey)
+                }
+                ApiUsageContent(usage) { app.apiUsage.refresh(selected?.journey) }
             }
             selected == null -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 IconButton(onClick = { page = "settings" }, modifier = Modifier.align(Alignment.TopEnd)) {

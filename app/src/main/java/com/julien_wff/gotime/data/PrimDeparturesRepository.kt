@@ -12,11 +12,12 @@ import java.text.Normalizer
 import java.time.Duration
 import java.time.Instant
 
-class PrimDeparturesRepository(private val apiKey: String) : DeparturesRepository {
+class PrimDeparturesRepository(
+    private val apiKey: String,
+    private val get: suspend (String, String?) -> JSONObject = { url, key -> requestJson(url, key) },
+) : DeparturesRepository {
     override suspend fun fetch(journey: Journey): List<Departure> = withContext(Dispatchers.IO) {
-        val url = "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring" +
-            "?MonitoringRef=${encoded(journey.stop.monitoringRef)}&LineRef=${encoded(journey.line.reference)}"
-        PrimParser.parse(requestJson(url, apiKey).toString(), Instant.now(), journey)
+        PrimParser.parse(get(departuresUrl(journey), apiKey).toString(), Instant.now(), journey)
     }
 }
 

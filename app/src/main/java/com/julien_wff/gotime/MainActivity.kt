@@ -35,7 +35,9 @@ class MainActivity : ComponentActivity() {
         val models = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
-                SettingsViewModel::class.java -> SettingsViewModel(PrimCatalogueRepository(BuildConfig.PRIM_API_KEY), journeys, app.trips)
+                SettingsViewModel::class.java -> SettingsViewModel(
+                    PrimCatalogueRepository(BuildConfig.PRIM_API_KEY, app.apiUsage::getJson), journeys, app.trips,
+                )
                 else -> error("Unknown ViewModel: ${modelClass.name}")
             } as T
         })

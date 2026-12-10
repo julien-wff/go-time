@@ -119,14 +119,16 @@ internal fun SettingsHeading(text: String) {
 }
 
 @Composable
-internal fun SettingsRow(title: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsRow(title: String, value: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(onClick = onClick, enabled = enabled, color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Row(Modifier.padding(vertical = 16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(value, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (value != null) {
+                    Text(value, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Spacer(Modifier.width(16.dp))
             Icon(painterResource(R.drawable.ic_chevron), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

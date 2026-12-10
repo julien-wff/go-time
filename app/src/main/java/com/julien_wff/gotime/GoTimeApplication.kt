@@ -2,6 +2,7 @@ package com.julien_wff.gotime
 
 import android.app.Application
 import com.julien_wff.gotime.data.DeparturesMonitor
+import com.julien_wff.gotime.data.ApiUsage
 import com.julien_wff.gotime.data.TripsStore
 import com.julien_wff.gotime.data.WorkMotionProvider
 import com.julien_wff.gotime.data.NotificationPreferencesStore
@@ -19,8 +20,9 @@ open class GoTimeApplication : Application() {
     val trips by lazy { TripsStore(journeyDataStore) }
     val journeys by lazy { trips.journeys }
     internal val workMotion by lazy { WorkMotionProvider(this) }
+    internal open val apiUsage by lazy { ApiUsage(BuildConfig.PRIM_API_KEY, scope) }
     open val departures: DeparturesMonitor by lazy {
-        DeparturesMonitor(PrimDeparturesRepository(BuildConfig.PRIM_API_KEY), journeys, scope, routeScoped = true)
+        DeparturesMonitor(PrimDeparturesRepository(BuildConfig.PRIM_API_KEY, apiUsage::getJson), journeys, scope, routeScoped = true)
     }
     val notifications: NotificationController by lazy {
         NotificationController(this, NotificationPreferencesStore(journeyDataStore), scope) { routine.clearSession() }

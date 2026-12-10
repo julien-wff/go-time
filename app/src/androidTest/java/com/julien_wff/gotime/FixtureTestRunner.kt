@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.test.runner.AndroidJUnitRunner
 import com.julien_wff.gotime.data.DeparturesMonitor
+import com.julien_wff.gotime.data.ApiUsage
+import com.julien_wff.gotime.data.QuotaApi
+import com.julien_wff.gotime.data.QuotaReading
 import com.julien_wff.gotime.domain.Departure
 import com.julien_wff.gotime.domain.DeparturesRepository
 import com.julien_wff.gotime.domain.Journey
@@ -30,6 +33,18 @@ class FixtureApplication : GoTimeApplication() {
         }
     }
     val requests = AtomicInteger()
+    val quotaRequests = AtomicInteger()
+    override val apiUsage by lazy {
+        ApiUsage("fixture", applicationScope) { api, _, _ ->
+            quotaRequests.incrementAndGet()
+            val now = Instant.now()
+            when (api) {
+                QuotaApi.Departures -> QuotaReading(1000, 876, now, now.plusSeconds(3600))
+                QuotaApi.Navitia -> QuotaReading(1000, 0, now, now.plusSeconds(3600))
+                QuotaApi.Relations -> QuotaReading(1000000, 999999, now, now.plusSeconds(3600))
+            }
+        }
+    }
     @Volatile var predictionAgeSeconds = 0L
     @Volatile var failDepartures = false
     override val departures: DeparturesMonitor by lazy {

@@ -9,9 +9,8 @@ import java.io.IOException
 
 class PrimCatalogueRepository(
     private val apiKey: String,
-    private val get: suspend (String, String?) -> JSONObject = ::requestJson,
+    private val get: suspend (String, String?) -> JSONObject = { url, key -> requestJson(url, key) },
 ) : TransitCatalogueRepository {
-    private val base = "https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia"
     private var lineCache: List<TransitLine>? = null
     private val stopCache = mutableMapOf<String, List<TransitStop>>()
     private val directionCache = mutableMapOf<String, List<TransitDirection>>()
@@ -39,7 +38,7 @@ class PrimCatalogueRepository(
                 ?: throw IOException("Le terminus ou l'arrêt enregistré n'est pas reconnu.")
             val id = match.groupValues[2]
             val filter = if (match.groupValues[1] == "StopPoint:Q") "arrid='$id'" else "zdaid='$id' or zdcid='$id'"
-            val url = "https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/relations/records" +
+            val url = IdfmRelationsUrl +
                 "?select=zdcid&where=${encoded(filter)}&group_by=zdcid&limit=2"
             val records = get(url, null).getJSONArray("results")
             if (records.length() != 1) throw IOException("Le terminus ou l'arrêt enregistré n'est pas reconnu.")
@@ -57,7 +56,7 @@ class PrimCatalogueRepository(
         val references = direction.references.toMutableSet()
         var offset = 0
         do {
-            val url = "https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/relations/records" +
+            val url = IdfmRelationsUrl +
                 "?select=zdcid,zdaid,arrid&where=${encoded("zdcid='$zdc'")}&limit=100&offset=$offset"
             val response = get(url, null)
             val records = response.getJSONArray("results")
@@ -71,7 +70,7 @@ class PrimCatalogueRepository(
         val all = JSONArray()
         var page = 0
         do {
-            val response = get("$base/$path?count=1000&start_page=$page&depth=$depth" +
+            val response = get("$PrimNavitiaUrl/$path?count=1000&start_page=$page&depth=$depth" +
                 "&disable_geojson=true&disable_disruption=true", apiKey)
             val items = response.getJSONArray(field)
             for (i in 0 until items.length()) all.put(items.getJSONObject(i))
